@@ -1,0 +1,10 @@
+.DS_Store
+release/
+runtime/
+*.log
+*.tmp
+Paletide Verification.png
+docs/screenshots/
+.idea/
+.vscode/
+*.swp

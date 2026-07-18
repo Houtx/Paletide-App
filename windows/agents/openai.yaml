@@ -1,0 +1,5 @@
+# Legacy compatibility: $codex-dream-skin remains the installed skill ID.
+interface:
+  display_name: "Paletide"
+  short_description: "Apply and safely restore Paletide for Codex"
+  default_prompt: "Use $codex-dream-skin to apply, verify, update, or restore Paletide for Codex."

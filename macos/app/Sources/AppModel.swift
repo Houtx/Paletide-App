@@ -1,0 +1,535 @@
+import AppKit
+import Foundation
+import ImageIO
+import UniformTypeIdentifiers
+
+@MainActor
+final class AppModel: ObservableObject {
+  @Published var selectedSection: AppSection = .themes
+  @Published var themes: [ThemeItem] = []
+  @Published var status: EngineStatus = .off
+  @Published var activeThemeID: String?
+  @Published var selectedThemeID: String?
+  @Published var isBusy = false
+  @Published var operationTitle = ""
+  @Published var notice: UserNotice?
+  @Published var toast: String?
+  @Published var pendingImport: ImportSelection?
+  @Published var diagnosticsText = ""
+  @Published var showsDiagnostics = false
+
+  let engine: EngineController
+  private var monitorStarted = false
+  private var cancellationRequested = false
+  private var legacyAppCleanupOffered = false
+
+  init(engine: EngineController = EngineController()) {
+    self.engine = engine
+    Task { [weak self] in await self?.monitor() }
+  }
+
+  var needsSetup: Bool { engine.needsInstallOrUpdate }
+  var isCodexInstalled: Bool { engine.codexApplicationURL != nil }
+  var isCodexReady: Bool { isCodexInstalled && engine.codexConfigExists }
+
+  var selectedTheme: ThemeItem? {
+    themes.first { $0.libraryID == selectedThemeID }
+  }
+
+  var setupButtonTitle: String {
+    if engine.isInstalled { return engine.needsInstallOrUpdate ? "更新组件" : "重新安装组件" }
+    return engine.installedVersion.isEmpty ? "安装组件" : "修复组件"
+  }
+
+  var openCodexButtonTitle: String {
+    engine.codexApplicationURL?.deletingPathExtension().lastPathComponent == "ChatGPT"
+      ? "打开 ChatGPT"
+      : "打开 Codex"
+  }
+
+  func monitor() async {
+    guard !monitorStarted else { return }
+    monitorStarted = true
+    await refresh()
+    offerLegacyAppCleanupIfNeeded()
+    while !Task.isCancelled {
+      try? await Task.sleep(nanoseconds: 3_000_000_000)
+      guard !Task.isCancelled else { break }
+      if !isBusy {
+        status = await engine.status()
+        activeThemeID = engine.activeThemeID()
+      }
+    }
+  }
+
+  func refresh() async {
+    themes = engine.themes()
+    activeThemeID = engine.activeThemeID()
+    status = await engine.status()
+    if let selectedThemeID, themes.contains(where: { $0.libraryID == selectedThemeID }) {
+      return
+    }
+    selectedThemeID = themes.first(where: { $0.metadataID == activeThemeID })?.libraryID
+      ?? themes.first?.libraryID
+  }
+
+  func installComponents() async {
+    guard beginOperation(engine.isInstalled ? "正在更新组件…" : "正在安装组件…") else { return }
+    defer { endOperation() }
+    do {
+      try await prepareEngine()
+      try requireNotCancelled()
+      await refresh()
+      try requireNotCancelled()
+      showToast(engine.isInstalled ? "组件已就绪" : "安装完成")
+    } catch {
+      present(error, operation: "安装组件")
+    }
+  }
+
+  func applyTheme(_ theme: ThemeItem) async {
+    guard beginOperation("正在应用「\(theme.name)」…") else { return }
+    defer { endOperation() }
+    do {
+      if engine.needsInstallOrUpdate { try await prepareEngine() }
+      try requireNotCancelled()
+      let currentStatus = await engine.status(deep: true)
+      try requireNotCancelled()
+      try await prepareRestartWhenNeeded(for: currentStatus)
+      try requireNotCancelled()
+      try await engine.applyTheme(libraryID: theme.libraryID)
+      try requireNotCancelled()
+      selectedThemeID = theme.libraryID
+      await refresh()
+      try requireNotCancelled()
+      showToast("已应用「\(theme.name)」")
+    } catch {
+      present(error, operation: "应用主题")
+    }
+  }
+
+  func startSkin() async {
+    guard beginOperation("正在启用主题…") else { return }
+    defer { endOperation() }
+    do {
+      if engine.needsInstallOrUpdate { try await prepareEngine() }
+      try requireNotCancelled()
+      let currentStatus = await engine.status(deep: true)
+      try requireNotCancelled()
+      try await prepareRestartWhenNeeded(for: currentStatus)
+      try requireNotCancelled()
+      try await engine.start()
+      try requireNotCancelled()
+      await refresh()
+      try requireNotCancelled()
+      showToast("主题已启用")
+    } catch {
+      present(error, operation: "启用主题")
+    }
+  }
+
+  func pauseSkin() async {
+    guard engine.isInstalled, beginOperation("正在暂停主题…") else { return }
+    defer { endOperation() }
+    do {
+      try await engine.pause()
+      try requireNotCancelled()
+      await refresh()
+      try requireNotCancelled()
+      showToast("主题已暂停")
+    } catch {
+      present(error, operation: "暂停主题")
+    }
+  }
+
+  func restoreOfficialAppearance() async {
+    guard engine.canRestore else { return }
+    let restartCodex = engine.isCodexRunning
+    let message = restartCodex
+      ? "Codex 将关闭并以官方外观重新打开。未发送的输入可能丢失。"
+      : "将移除当前主题，下次打开 Codex 时使用官方外观。"
+    guard confirm(
+      title: "恢复官方外观？",
+      message: message,
+      confirmTitle: "恢复"
+    ) else { return }
+
+    guard beginOperation("正在恢复官方外观…") else { return }
+    defer { endOperation() }
+    do {
+      if restartCodex { try await terminateCodexIfNeeded() }
+      try requireNotCancelled()
+      try await engine.restore(restartCodex: restartCodex)
+      try requireNotCancelled()
+      await refresh()
+      try requireNotCancelled()
+      showToast("已恢复官方外观")
+    } catch {
+      present(error, operation: "恢复官方外观")
+    }
+  }
+
+  func chooseImage() {
+    let panel = NSOpenPanel()
+    panel.title = "选择主题背景"
+    panel.prompt = "选择"
+    panel.allowsMultipleSelection = false
+    panel.canChooseDirectories = false
+    var types: [UTType] = [.png, .jpeg, .heic, .tiff]
+    if let webP = UTType(filenameExtension: "webp") { types.append(webP) }
+    panel.allowedContentTypes = types
+    guard panel.runModal() == .OK, let url = panel.url else { return }
+
+    let size = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+    guard size > 0 else {
+      notice = UserNotice(kind: .error, title: "无法读取图片", message: "请选择一张有效的图片。")
+      return
+    }
+    guard size <= 50 * 1024 * 1024 else {
+      notice = UserNotice(kind: .error, title: "图片过大", message: "请选择不超过 50 MB 的图片。")
+      return
+    }
+    guard let dimensions = imageDimensions(at: url) else {
+      notice = UserNotice(kind: .error, title: "无法读取图片", message: "请改用普通的 PNG、JPEG、HEIC 或 TIFF 图片。")
+      return
+    }
+    let pixels = Int64(dimensions.width) * Int64(dimensions.height)
+    guard dimensions.width <= 16_384, dimensions.height <= 16_384, pixels <= 50_000_000 else {
+      notice = UserNotice(
+        kind: .error,
+        title: "图片尺寸过大",
+        message: "请选择单边不超过 16384 像素、总像素不超过 5000 万的图片。"
+      )
+      return
+    }
+    pendingImport = ImportSelection(imageURL: url)
+  }
+
+  func importTheme(from selection: ImportSelection, options: ThemeImportOptions) async {
+    let trimmedName = options.name.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !trimmedName.isEmpty else {
+      notice = UserNotice(kind: .error, title: "需要主题名称", message: "请输入一个主题名称。")
+      return
+    }
+    guard beginOperation("正在生成主题…") else { return }
+    defer { endOperation() }
+    do {
+      if engine.needsInstallOrUpdate { try await prepareEngine() }
+      try requireNotCancelled()
+      let currentStatus = await engine.status(deep: true)
+      try requireNotCancelled()
+      try await prepareRestartWhenNeeded(for: currentStatus)
+      try requireNotCancelled()
+      let normalized = ThemeImportOptions(
+        name: String(trimmedName.prefix(80)),
+        appearance: options.appearance,
+        safeArea: options.safeArea,
+        taskMode: options.taskMode,
+        focusX: options.focusX,
+        focusY: options.focusY
+      )
+      try await engine.importTheme(imageURL: selection.imageURL, options: normalized)
+      try requireNotCancelled()
+      pendingImport = nil
+      await refresh()
+      try requireNotCancelled()
+      selectedThemeID = themes.first(where: { $0.name == normalized.name })?.libraryID
+      showToast("「\(normalized.name)」已保存并应用")
+    } catch {
+      present(error, operation: "导入主题")
+    }
+  }
+
+  func deleteTheme(_ theme: ThemeItem) {
+    guard !theme.isBuiltIn else { return }
+    if activeThemeID == theme.metadataID {
+      notice = UserNotice(
+        kind: .information,
+        title: "当前主题正在使用",
+        message: "请先切换到其他主题，再删除「\(theme.name)」。"
+      )
+      return
+    }
+    guard confirm(
+      title: "删除「\(theme.name)」？",
+      message: "这会删除该主题的本地副本。",
+      confirmTitle: "删除"
+    ) else { return }
+    do {
+      try engine.deleteTheme(theme)
+      themes = engine.themes()
+      selectedThemeID = themes.first?.libraryID
+      showToast("主题已删除")
+    } catch {
+      present(error, operation: "删除主题")
+    }
+  }
+
+  func runDiagnostics() async {
+    guard engine.canDiagnose, beginOperation("正在检查运行环境…") else { return }
+    defer { endOperation() }
+    do {
+      let currentStatus = await engine.status(deep: true)
+      try requireNotCancelled()
+      let report = await engine.diagnosticReport(status: currentStatus)
+      try requireNotCancelled()
+      diagnosticsText = report
+      showsDiagnostics = true
+    } catch {
+      present(error, operation: "运行检查")
+    }
+  }
+
+  func cancelCurrentOperation() {
+    guard isBusy, !cancellationRequested else { return }
+    cancellationRequested = true
+    operationTitle = "正在取消…"
+    engine.cancelCurrentCommand()
+  }
+
+  func openSupportFolder() {
+    try? FileManager.default.createDirectory(at: engine.stateRootURL, withIntermediateDirectories: true)
+    NSWorkspace.shared.open(engine.stateRootURL)
+  }
+
+  func exportDiagnostics() {
+    guard !diagnosticsText.isEmpty else { return }
+    let formatter = DateFormatter()
+    formatter.locale = Locale(identifier: "en_US_POSIX")
+    formatter.dateFormat = "yyyyMMdd-HHmmss"
+    let panel = NSSavePanel()
+    panel.title = "导出诊断报告"
+    panel.nameFieldStringValue = "Paletide-Diagnostics-\(formatter.string(from: Date())).txt"
+    panel.allowedContentTypes = [.plainText]
+    guard panel.runModal() == .OK, let url = panel.url else { return }
+    do {
+      try diagnosticsText.write(to: url, atomically: true, encoding: .utf8)
+      showToast("诊断报告已导出")
+    } catch {
+      notice = UserNotice(kind: .error, title: "无法导出", message: "请选择其他保存位置后重试。")
+    }
+  }
+
+  func openBundledDocument(_ name: String) {
+    let allowed = ["PRIVACY.md", "ASSET_LICENSES.md", "THIRD_PARTY_NOTICES.md", "LICENSE"]
+    guard allowed.contains(name) else { return }
+    let url = engine.bundledEngineURL.appendingPathComponent(name)
+    guard FileManager.default.fileExists(atPath: url.path) else {
+      notice = UserNotice(kind: .error, title: "文档不可用", message: "请重新安装当前版本后再试。")
+      return
+    }
+    NSWorkspace.shared.open(url)
+  }
+
+  func openCodex() {
+    guard let url = engine.codexApplicationURL else {
+      notice = UserNotice(
+        kind: .error,
+        title: "未找到 Codex",
+        message: "请先安装官方 Codex 桌面端。"
+      )
+      return
+    }
+    NSWorkspace.shared.open(url)
+  }
+
+  func showMainWindow() {
+    NSApp.activate(ignoringOtherApps: true)
+    NSApp.windows.first(where: { $0.canBecomeKey })?.makeKeyAndOrderFront(nil)
+  }
+
+  private func offerLegacyAppCleanupIfNeeded() {
+    guard !legacyAppCleanupOffered,
+      Bundle.main.bundleIdentifier == "com.feiaway.paletide"
+    else { return }
+    legacyAppCleanupOffered = true
+
+    let legacyURL = URL(fileURLWithPath: "/Applications/Codex Dream Skin.app", isDirectory: true)
+    guard FileManager.default.fileExists(atPath: legacyURL.path),
+      Bundle(url: legacyURL)?.bundleIdentifier == "com.feiaway.codex-dream-skin"
+    else { return }
+
+    guard confirm(
+      title: "发现旧版应用",
+      message: "Paletide 已经接管原有主题和设置。为避免误打开旧版，建议将「Codex Dream Skin.app」移到废纸篓。",
+      confirmTitle: "移到废纸篓"
+    ) else { return }
+
+    NSRunningApplication.runningApplications(withBundleIdentifier: "com.feiaway.codex-dream-skin")
+      .forEach { $0.terminate() }
+    NSWorkspace.shared.recycle([legacyURL]) { [weak self] _, error in
+      Task { @MainActor in
+        if error == nil {
+          self?.showToast("旧版应用已移到废纸篓")
+        } else {
+          self?.notice = UserNotice(
+            kind: .error,
+            title: "旧版应用未移除",
+            message: "请在「应用程序」中手动删除 Codex Dream Skin.app。这不会影响已保存的主题。"
+          )
+        }
+      }
+    }
+  }
+
+  private func prepareEngine() async throws {
+    guard engine.codexApplicationURL != nil else {
+      throw AppPreparationError.codexMissing
+    }
+    guard engine.codexConfigExists else {
+      throw AppPreparationError.configMissing
+    }
+    try await closeCodexForInstallationIfNeeded()
+    guard !cancellationRequested else { throw AppPreparationError.cancelled }
+    try await engine.install()
+    try requireNotCancelled()
+  }
+
+  private func imageDimensions(at url: URL) -> (width: Int, height: Int)? {
+    guard let source = CGImageSourceCreateWithURL(url as CFURL, [
+      kCGImageSourceShouldCache: false,
+    ] as CFDictionary), CGImageSourceGetCount(source) > 0,
+      let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+      let width = (properties[kCGImagePropertyPixelWidth] as? NSNumber)?.intValue,
+      let height = (properties[kCGImagePropertyPixelHeight] as? NSNumber)?.intValue,
+      width > 0, height > 0
+    else { return nil }
+    return (width, height)
+  }
+
+  private func closeCodexForInstallationIfNeeded() async throws {
+    guard engine.isCodexRunning else { return }
+    guard confirm(
+      title: "安装前需要退出 Codex",
+      message: "请确认没有未发送的输入。",
+      confirmTitle: "退出并继续"
+    ) else { throw AppPreparationError.cancelled }
+    try await terminateCodexIfNeeded()
+  }
+
+  private func prepareRestartWhenNeeded(for current: EngineStatus) async throws {
+    guard engine.isCodexRunning, !current.cdpOk else { return }
+    guard confirm(
+      title: "需要重启 Codex",
+      message: "应用主题需要重启一次 Codex。未发送的输入可能丢失。",
+      confirmTitle: "重启并应用"
+    ) else { throw AppPreparationError.cancelled }
+    try await terminateCodexIfNeeded()
+  }
+
+  private func terminateCodexIfNeeded() async throws {
+    let running = NSRunningApplication.runningApplications(withBundleIdentifier: "com.openai.codex")
+    guard !running.isEmpty else { return }
+    running.forEach { $0.terminate() }
+    for _ in 0..<30 {
+      try requireNotCancelled()
+      if NSRunningApplication.runningApplications(withBundleIdentifier: "com.openai.codex").isEmpty { return }
+      try await Task.sleep(nanoseconds: 200_000_000)
+    }
+    guard confirm(
+      title: "Codex 仍在运行",
+      message: "需要强制退出才能继续当前操作。",
+      confirmTitle: "强制退出"
+    ) else { throw AppPreparationError.cancelled }
+    NSRunningApplication.runningApplications(withBundleIdentifier: "com.openai.codex")
+      .forEach { $0.forceTerminate() }
+    for _ in 0..<15 {
+      try requireNotCancelled()
+      if NSRunningApplication.runningApplications(withBundleIdentifier: "com.openai.codex").isEmpty { return }
+      try await Task.sleep(nanoseconds: 200_000_000)
+    }
+    throw AppPreparationError.codexStillRunning
+  }
+
+  private func confirm(title: String, message: String, confirmTitle: String) -> Bool {
+    let alert = NSAlert()
+    alert.messageText = title
+    alert.informativeText = message
+    alert.alertStyle = .warning
+    alert.addButton(withTitle: confirmTitle)
+    alert.addButton(withTitle: "取消")
+    return alert.runModal() == .alertFirstButtonReturn
+  }
+
+  private func beginOperation(_ title: String) -> Bool {
+    guard !isBusy else { return false }
+    cancellationRequested = false
+    isBusy = true
+    operationTitle = title
+    return true
+  }
+
+  private func requireNotCancelled() throws {
+    guard !cancellationRequested else { throw AppPreparationError.cancelled }
+  }
+
+  private func endOperation() {
+    isBusy = false
+    operationTitle = ""
+    cancellationRequested = false
+  }
+
+  private func showToast(_ message: String) {
+    toast = message
+    Task { @MainActor [weak self] in
+      try? await Task.sleep(nanoseconds: 2_400_000_000)
+      if self?.toast == message { self?.toast = nil }
+    }
+  }
+
+  private func present(_ error: Error, operation: String) {
+    if case AppPreparationError.cancelled = error {
+      showToast("操作已取消")
+      return
+    }
+    if cancellationRequested {
+      showToast("操作已取消")
+      return
+    }
+    let raw = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+    notice = UserNotice(kind: .error, title: "\(operation)失败", message: friendlyMessage(for: raw))
+  }
+
+  private func friendlyMessage(for raw: String) -> String {
+    let lower = raw.lowercased()
+    if lower.contains("official codex") || lower.contains("could not find") {
+      return "未找到官方 Codex 桌面端，请安装后重试。"
+    }
+    if lower.contains("config not found") {
+      return "请先打开 Codex 一次，完成初始设置后退出，再重试。"
+    }
+    if lower.contains("larger than 50") || lower.contains("larger than 16") {
+      return "图片文件过大，请选择更小的图片。"
+    }
+    if lower.contains("metadata is invalid") || lower.contains("could not be used as a theme") {
+      return "图片无法识别，或尺寸超出限制。请改用普通的 PNG 或 JPEG 图片。"
+    }
+    if lower.contains("signature") || lower.contains("signing team") {
+      return "Codex 完整性校验失败。请从官方渠道重新安装 Codex。"
+    }
+    if lower.contains("debug port") || lower.contains("cdp") {
+      return "无法连接 Codex 的本地主题会话。请退出 Codex 后再试一次。"
+    }
+    if lower.contains("timed out") {
+      return "操作等待超时，已自动停止。请确认 Codex 已正常打开后重试。"
+    }
+    if lower.contains("cancel") { return "操作已取消。" }
+    return "操作未完成。请在「运行状态」中修复连接或导出诊断报告后重试。"
+  }
+}
+
+private enum AppPreparationError: LocalizedError {
+  case codexMissing
+  case configMissing
+  case cancelled
+  case codexStillRunning
+
+  var errorDescription: String? {
+    switch self {
+    case .codexMissing: return "The official Codex app could not be found."
+    case .configMissing: return "Codex config not found."
+    case .cancelled: return "Operation cancelled."
+    case .codexStillRunning: return "Codex could not be closed safely."
+    }
+  }
+}
