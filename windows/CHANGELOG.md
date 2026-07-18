@@ -1,6 +1,6 @@
 # Paletide Windows Changelog
 
-## Unreleased
+## 1.5.0 — 2026-07-18
 
 ### 品牌
 
