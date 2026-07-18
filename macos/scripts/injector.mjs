@@ -8,7 +8,7 @@ import { readImageMetadata } from "./image-metadata.mjs";
 const scriptPath = fileURLToPath(import.meta.url);
 const here = path.dirname(scriptPath);
 const root = path.resolve(here, "..");
-const SKIN_VERSION = "1.5.0";
+const SKIN_VERSION = "1.5.1";
 const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "[::1]"]);
 const CDP_ID_PATTERN = /^[A-Za-z0-9._-]{1,200}$/;
 const MAX_ART_BYTES = 16 * 1024 * 1024;
@@ -521,8 +521,8 @@ async function verifyRemovedSession(session) {
   )()`);
 }
 
-async function verifySession(session) {
-  return session.evaluate(`(() => {
+export function verificationExpression() {
+  return `(() => {
     const box = (node) => {
       if (!node) return null;
       const r = node.getBoundingClientRect();
@@ -546,13 +546,17 @@ async function verifySession(session) {
     const shell = box(document.querySelector('main.main-surface'));
     const composer = box(document.querySelector('.composer-surface-chrome'));
     const sidebar = box(document.querySelector('aside.app-shell-left-panel'));
-    const chrome = document.getElementById('codex-dream-skin-chrome');
+    const root = document.documentElement;
+    const style = document.getElementById('codex-dream-skin-style');
+    const legacyChrome = document.getElementById('codex-dream-skin-chrome');
     const result = {
-      installed: document.documentElement.classList.contains('codex-dream-skin'),
+      installed: root.classList.contains('codex-dream-skin'),
       version: window.__CODEX_DREAM_SKIN_STATE__?.version ?? null,
-      stylePresent: Boolean(document.getElementById('codex-dream-skin-style')),
-      chromePresent: Boolean(chrome),
-      chromePointerEvents: getComputedStyle(chrome || document.body).pointerEvents,
+      stylePresent: Boolean(style),
+      styleVersion: style?.dataset?.dreamSkinVersion ?? null,
+      shellMode: root.getAttribute('data-dream-shell'),
+      artConfigured: Boolean(root.style.getPropertyValue('--dream-skin-art')),
+      legacyChromeSafe: !legacyChrome || getComputedStyle(legacyChrome).pointerEvents === 'none',
       homeRoute: Boolean(homeRoute),
       homePresent: Boolean(home),
       hero,
@@ -564,12 +568,14 @@ async function verifySession(session) {
       sidebar,
       viewport: { width: innerWidth, height: innerHeight },
       documentOverflow: {
-        x: document.documentElement.scrollWidth > document.documentElement.clientWidth,
-        y: document.documentElement.scrollHeight > document.documentElement.clientHeight,
+        x: root.scrollWidth > root.clientWidth,
+        y: root.scrollHeight > root.clientHeight,
       },
     };
     const basePass = result.installed && result.version === ${JSON.stringify(SKIN_VERSION)} &&
-      result.stylePresent && result.chromePresent && result.chromePointerEvents === 'none' &&
+      result.stylePresent && result.styleVersion === ${JSON.stringify(SKIN_VERSION)} &&
+      (result.shellMode === 'light' || result.shellMode === 'dark') && result.artConfigured &&
+      result.legacyChromeSafe &&
       Boolean(result.shell?.visible) && Boolean(result.sidebar?.visible) && !result.documentOverflow.x;
     // Project selector markup varies across Codex builds — soft requirement.
     const homePass = !result.homeRoute || (
@@ -582,7 +588,11 @@ async function verifySession(session) {
       suggestionCardsOptional: result.homeRoute && result.visibleCardCount === 0,
     };
     return result;
-  })()`);
+  })()`;
+}
+
+async function verifySession(session) {
+  return session.evaluate(verificationExpression());
 }
 
 async function waitForVerifiedSession(session, timeoutMs) {

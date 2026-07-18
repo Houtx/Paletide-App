@@ -3,7 +3,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import vm from "node:vm";
 import { fileURLToPath } from "node:url";
-import { earlyPayloadFor } from "../scripts/injector.mjs";
+import { earlyPayloadFor, verificationExpression } from "../scripts/injector.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const injectorPath = path.resolve(here, "../scripts/injector.mjs");
@@ -62,6 +62,99 @@ assert.deepEqual(
   "A stale early script must yield to the newest watcher generation.",
 );
 assert.equal(generations.context.window.__CODEX_DREAM_SKIN_EARLY_APPLIED__, "new");
+
+const verifySource = verificationExpression();
+const versionMatch = verifySource.match(/result\.version === ("[^"]+")/);
+assert.ok(versionMatch, "The verification expression must pin the active renderer version.");
+const currentVersion = JSON.parse(versionMatch[1]);
+
+function createVerificationFixture({
+  installed = true,
+  stylePresent = true,
+  styleVersion = currentVersion,
+  shellMode = "dark",
+  artConfigured = true,
+  shellVisible = true,
+  sidebarVisible = true,
+  overflowX = false,
+  legacyPointerEvents = null,
+} = {}) {
+  const visibleNode = (visible) => ({
+    getBoundingClientRect() {
+      return visible
+        ? { x: 0, y: 0, width: 900, height: 700 }
+        : { x: 0, y: 0, width: 0, height: 0 };
+    },
+    computedStyle: { display: visible ? "block" : "none", visibility: "visible" },
+  });
+  const shell = visibleNode(shellVisible);
+  const sidebar = visibleNode(sidebarVisible);
+  const style = stylePresent ? { dataset: { dreamSkinVersion: styleVersion } } : null;
+  const legacyChrome = legacyPointerEvents === null
+    ? null
+    : { computedStyle: { display: "block", visibility: "visible", pointerEvents: legacyPointerEvents } };
+  const root = {
+    classList: { contains: (name) => name === "codex-dream-skin" && installed },
+    getAttribute: (name) => name === "data-dream-shell" ? shellMode : null,
+    style: {
+      getPropertyValue: (name) => name === "--dream-skin-art" && artConfigured ? 'url("blob:theme")' : "",
+    },
+    clientWidth: 1000,
+    scrollWidth: overflowX ? 1001 : 1000,
+    clientHeight: 700,
+    scrollHeight: 700,
+  };
+  const document = {
+    documentElement: root,
+    getElementById(id) {
+      if (id === "codex-dream-skin-style") return style;
+      if (id === "codex-dream-skin-chrome") return legacyChrome;
+      return null;
+    },
+    querySelector(selector) {
+      if (selector === "main.main-surface") return shell;
+      if (selector === "aside.app-shell-left-panel") return sidebar;
+      return null;
+    },
+  };
+  return {
+    document,
+    window: { __CODEX_DREAM_SKIN_STATE__: { version: currentVersion } },
+    innerWidth: 1000,
+    innerHeight: 700,
+    getComputedStyle(node) {
+      return { pointerEvents: "auto", display: "block", visibility: "visible", ...node.computedStyle };
+    },
+  };
+}
+
+const verifiedWithoutDecoration = vm.runInNewContext(verifySource, createVerificationFixture());
+assert.equal(verifiedWithoutDecoration.pass, true, "The current renderer must verify without the retired chrome decoration.");
+assert.equal(verifiedWithoutDecoration.legacyChromeSafe, true);
+assert.equal(Object.hasOwn(verifiedWithoutDecoration, "chromePresent"), false);
+assert.equal(Object.hasOwn(verifiedWithoutDecoration, "chromePointerEvents"), false);
+
+for (const [label, options] of [
+  ["theme root class", { installed: false }],
+  ["versioned style marker", { styleVersion: "stale" }],
+  ["shell appearance marker", { shellMode: null }],
+  ["theme artwork variable", { artConfigured: false }],
+  ["visible native main surface", { shellVisible: false }],
+  ["visible native sidebar", { sidebarVisible: false }],
+  ["horizontal overflow guard", { overflowX: true }],
+  ["legacy decoration input safety", { legacyPointerEvents: "auto" }],
+]) {
+  const result = vm.runInNewContext(verifySource, createVerificationFixture(options));
+  assert.equal(result.pass, false, `Verification must retain the ${label} requirement.`);
+}
+assert.equal(
+  vm.runInNewContext(
+    verifySource,
+    createVerificationFixture({ legacyPointerEvents: "none" }),
+  ).pass,
+  true,
+  "A harmless legacy decoration may remain during an in-place upgrade.",
+);
 
 const discoveryStart = source.indexOf("record.earlyScriptId = await registerEarly");
 const probeStart = source.indexOf("const probe = await waitForCodexProbe", discoveryStart);

@@ -5,7 +5,7 @@
 1. Home route paints one continuous wallpaper across sidebar and main content, with a live native heading, the real project utility row/composer, and any native suggestion cards exposed by the current Codex version.
 2. Normal tasks show the selected image behind restrained gradients and translucent live content surfaces.
 3. Sidebar, navigation, messages, approvals, project selector, attachments, composer, menus, hover, focus, and keyboard input remain native and interactive.
-4. Decorative layers have `pointer-events: none`; no screenshot or raster UI is used as an overlay.
+4. macOS adds no full-window decorative DOM; any legacy decoration is removed during upgrade. No screenshot or raster UI is used as an overlay.
 5. Route changes, renderer reloads, and ordinary refreshes reapply the current theme while the verified injector runs.
 6. Official application signature and `app.asar` remain unchanged.
 7. Restore removes live DOM/CSS, restores the two saved base-theme values, closes the CDP session after restart, and supports later reinstallation.
@@ -21,7 +21,8 @@
 - Port collision selection and saved-port reuse.
 - PID reuse protection through PID, start time, executable, script path, and command-line matching.
 - Live verification after `Page.reload` returns the current `VERSION` and `pass: true`.
-- Strict home verification requires a visible wallpaper composition region of at least 320×160, composer, sidebar, non-interactive decoration, and no horizontal overflow. Suggestion cards and the standalone project button are optional only when the current Codex host does not render them.
+- Strict verification requires a versioned theme style, valid light/dark shell marker, configured artwork, visible native main surface and sidebar, and no horizontal overflow. On the home route the wallpaper composition must remain visible; composer, suggestion cards, and the standalone project button are optional when the current Codex route does not render them.
+- A burst of window resize events must perform no synchronous geometry reads or per-frame route scans; after the final event, one debounced full theme pass restores the settled layout.
 
 ## Visual checks
 

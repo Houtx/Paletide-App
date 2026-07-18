@@ -12,7 +12,7 @@ This file is an optional Codex capability entry. The delivery is a complete stan
 
 1. Run `Install Paletide.command` from the complete project folder.
 2. Run `Customize Paletide.command`, choose an image in Finder, and enter a theme name.
-3. Verify the live result with `Verify Paletide.command`. A pass requires a visible native sidebar and composer, no horizontal overflow, non-interactive decoration, and—on the home route—a continuous wallpaper with live native heading, project controls, and any suggestion cards exposed by the current Codex version.
+3. Verify the live result with `Verify Paletide.command`. A pass requires a versioned theme style, valid shell mode and artwork, a visible native sidebar and main surface, no horizontal overflow, and—on the home route—a continuous wallpaper with live native heading and controls exposed by the current Codex version. The composer and suggestion cards remain route-dependent soft checks.
 4. Restore the official appearance with `Restore Paletide.command`.
 
 ## Guardrails
@@ -22,7 +22,7 @@ This file is an optional Codex capability entry. The delivery is a complete stan
 - Bind CDP to loopback, verify that the listener belongs to Codex, and reject non-Codex renderer targets.
 - Preserve all native cards, navigation, project selectors, task content, composer controls, and keyboard focus.
 - Theme images must be UI-free wallpapers. Paint one 16:9 image continuously across the window; keep home expressive and task routes quieter. `appearance: auto` follows Codex/native or system appearance rather than image brightness.
-- Keep decoration at `pointer-events: none`.
+- macOS must not add a full-window decoration DOM. Remove any legacy decoration during upgrade; if one is briefly retained for compatibility, it must remain `pointer-events: none`.
 - Require explicit authorization before restarting an already-running Codex instance.
 - Stop an injector only when its recorded PID, executable, command line, and start time all match.
 - Preserve the legacy `dream-skin-*` script/CSS names, `CodexDreamSkinStudio`

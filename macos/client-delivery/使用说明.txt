@@ -1,6 +1,6 @@
-Paletide 1.5.0
+Paletide 1.5.1
 
-打开 `paletide-macos-v1.5.0.dmg`。
+打开 `paletide-macos-v1.5.1.dmg`。
 
 将「Paletide.app」拖入「应用程序」，打开后点击「安装组件」。
 

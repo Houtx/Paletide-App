@@ -309,7 +309,6 @@ html.codex-dream-skin:is([data-dream-task-mode="ambient"], [data-dream-art-task-
   background-position: var(--ds-art-position) !important;
   background-size: cover !important;
   background-repeat: no-repeat !important;
-  background-attachment: fixed !important;
 }
 
 html.codex-dream-skin:is([data-dream-task-mode="ambient"], [data-dream-art-task-mode="ambient"], [data-dream-task-mode="banner"], [data-dream-art-task-mode="banner"])[data-dream-art-wide="true"]:has(main.main-surface:not(.dream-skin-home-shell))
@@ -769,7 +768,6 @@ html.codex-dream-skin[data-dream-art-wide="true"]:has(main.main-surface.dream-sk
   background-position: var(--ds-art-position) !important;
   background-size: cover !important;
   background-repeat: no-repeat !important;
-  background-attachment: fixed !important;
 }
 
 html.codex-dream-skin[data-dream-art-wide="true"]:has(main.main-surface.dream-skin-home-shell)
@@ -920,6 +918,26 @@ html.codex-dream-skin[data-dream-shell="light"][data-dream-art-wide="true"]
     inset -1px 0 var(--ds-immersive-line),
     inset 0 1px rgb(var(--ds-panel-rgb) / .72) !important;
   backdrop-filter: blur(8px) saturate(102%) !important;
+}
+
+/* Avoid resampling glass surfaces on every frame of a live window resize. */
+html.codex-dream-skin[data-dream-resizing="true"]
+  main.main-surface:not(.dream-skin-home-shell) article,
+html.codex-dream-skin[data-dream-resizing="true"]
+  main.main-surface > header.app-header-tint,
+html.codex-dream-skin[data-dream-resizing="true"]
+  .dream-skin-home .group\/home-suggestions button,
+html.codex-dream-skin[data-dream-resizing="true"]
+  .composer-surface-chrome,
+html.codex-dream-skin[data-dream-resizing="true"]
+  .dream-skin-home-utility,
+html.codex-dream-skin[data-dream-resizing="true"][data-dream-art-wide="true"]
+  main.main-surface.dream-skin-home-shell .dream-skin-home .group\/home-suggestions button,
+html.codex-dream-skin[data-dream-resizing="true"][data-dream-shell="light"][data-dream-art-wide="true"]
+  .composer-surface-chrome,
+html.codex-dream-skin[data-dream-resizing="true"][data-dream-shell="light"][data-dream-art-wide="true"]
+  .dream-skin-home-utility {
+  backdrop-filter: none !important;
 }
 
 html.codex-dream-skin .dream-skin-home-utility button,

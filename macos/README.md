@@ -117,7 +117,7 @@ with the same credentials:
 DISTRIBUTION=1 \
 CODE_SIGN_IDENTITY='Developer ID Application: Publisher Name (TEAMID)' \
 NOTARY_PROFILE='paletide-release' \
-./scripts/build-client-release.sh "$HOME/Desktop/paletide-macos-v1.5.0.dmg"
+./scripts/build-client-release.sh "$HOME/Desktop/paletide-macos-v1.5.1.dmg"
 ```
 
 The `.app` contains the universal SwiftUI frontend, runtime engine, and all

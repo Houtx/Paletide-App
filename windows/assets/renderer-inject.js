@@ -405,7 +405,7 @@
   });
   const timer = setInterval(ensure, 5000);
   window[STATE_KEY] = {
-    ensure, cleanup, observer, timer, scheduler, artUrl, profile, config, installToken, version: "1.5.0",
+    ensure, cleanup, observer, timer, scheduler, artUrl, profile, config, installToken, version: "1.5.1",
   };
   ensure();
   analyzeArt().then((result) => {
@@ -415,5 +415,5 @@
     state.profile = result;
     ensure();
   });
-  return { installed: true, version: "1.5.0", adaptive: true };
+  return { installed: true, version: "1.5.1", adaptive: true };
 })(__DREAM_CSS_JSON__, __DREAM_ART_JSON__, __DREAM_THEME_JSON__)

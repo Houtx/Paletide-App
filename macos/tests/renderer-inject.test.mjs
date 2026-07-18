@@ -125,6 +125,31 @@ assert.match(
   /\[class~="bg-token-main-surface-primary"\]\[class~="h-full"\]\[class~="w-full"\][\s\S]{0,100}background:\s*transparent !important;/,
   "Full-size utility route wrappers should not hide the selected artwork.",
 );
+assert.doesNotMatch(
+  template,
+  /getBoundingClientRect\s*\(/,
+  "The renderer must not force synchronous layout reads while the window is resizing.",
+);
+assert.doesNotMatch(
+  template,
+  /new\s+ResizeObserver\s*\(/,
+  "The renderer must not continuously observe shell geometry.",
+);
+assert.match(
+  template,
+  /if\s*\(!root\.classList\.contains\("codex-dream-skin"\)\)\s*root\.classList\.add\("codex-dream-skin"\)/,
+  "The root theme class must be idempotent so its observer cannot wake itself repeatedly.",
+);
+assert.doesNotMatch(
+  css,
+  /background-attachment:\s*fixed/i,
+  "Theme artwork must not use fixed background attachment during live window resizing.",
+);
+assert.match(
+  css,
+  /data-dream-resizing="true"[\s\S]{0,1800}\{\s*backdrop-filter:\s*none !important;\s*\}/,
+  "Live resizing must temporarily disable expensive backdrop filters.",
+);
 
 function createStyleDeclaration() {
   const values = new Map();
@@ -160,8 +185,8 @@ function createFixture(theme, {
   const attributes = new Map();
   const bodyAttributes = new Map();
   const observers = [];
-  const resizeObservers = [];
   const timers = new Map();
+  const windowListeners = new Map();
   let nextTimer = 1;
   let nextBlob = 1;
   const rootStyle = createStyleDeclaration();
@@ -186,12 +211,8 @@ function createFixture(theme, {
     getAttribute(name) { return bodyAttributes.get(name) ?? null; },
     setAttribute(name, value) { bodyAttributes.set(name, String(value)); },
   };
-  const shellBox = { left: 280, top: 36, width: 1000, height: 764 };
   const shellMain = {
     classList: createClassList(),
-    getBoundingClientRect() {
-      return { ...shellBox };
-    },
   };
 
   const createElement = (tagName) => {
@@ -245,8 +266,11 @@ function createFixture(theme, {
   };
   const revokedUrls = [];
   const window = {
-    addEventListener() {},
-    removeEventListener() {},
+    addEventListener(name, handler) {
+      if (!windowListeners.has(name)) windowListeners.set(name, new Set());
+      windowListeners.get(name).add(handler);
+    },
+    removeEventListener(name, handler) { windowListeners.get(name)?.delete(handler); },
     matchMedia() {
       mediaQuery.matches = fixtureShell === "dark";
       return mediaQuery;
@@ -270,15 +294,6 @@ function createFixture(theme, {
       }
       observe() {}
       disconnect() {}
-    },
-    ResizeObserver: class {
-      constructor(callback) {
-        this.callback = callback;
-        this.target = null;
-        resizeObservers.push(this);
-      }
-      observe(target) { this.target = target; }
-      disconnect() { this.target = null; }
     },
     URL: {
       createObjectURL() { return `blob:fixture-${nextBlob++}`; },
@@ -330,12 +345,14 @@ function createFixture(theme, {
     payload: payloadFor(theme),
     payloadFor,
     revokedUrls,
-    resizeObservers,
     root,
     rootStyle,
-    shellBox,
     timers,
     window,
+    dispatchWindowEvent(name) {
+      for (const handler of windowListeners.get(name) ?? []) handler();
+    },
+    windowListeners,
     setNativeShell(value) { fixtureShell = value; },
   };
 }
@@ -355,23 +372,39 @@ assert.equal(defaults.rootStyle.values.get("--dream-art-position"), "50.00% 50.0
 const defaultMetrics = defaults.window.__CODEX_DREAM_SKIN_STATE__.metrics;
 assert.equal(defaultMetrics.rootPasses, 1);
 assert.equal(defaultMetrics.routePasses, 1);
-assert.equal(defaultMetrics.layoutReads, 1);
+assert.equal(defaultMetrics.layoutReads, 0);
+assert.equal(defaults.nodes.has("codex-dream-skin-chrome"), false);
 for (let index = 0; index < 50; index += 1) defaults.observers[0].callback([]);
 assert.equal(defaults.timers.size, 1, "Mutation bursts should coalesce into one scheduled ensure.");
 defaults.flushTimers(64);
 assert.equal(defaultMetrics.rootPasses, 1, "Subtree mutations must not recompute root theme tokens.");
 assert.equal(defaultMetrics.routePasses, 2);
-assert.equal(defaultMetrics.layoutReads, 1, "Subtree mutations must not force shell layout reads.");
-assert.equal(defaults.resizeObservers.length, 1);
-assert.ok(defaults.resizeObservers[0].target);
-defaults.shellBox.left = 196;
-defaults.shellBox.width = 1084;
-defaults.resizeObservers[0].callback([]);
-defaults.flushTimers(64);
-assert.equal(defaultMetrics.layoutReads, 2, "Shell ResizeObserver changes must refresh chrome geometry.");
-const defaultChrome = defaults.nodes.get("codex-dream-skin-chrome");
-assert.equal(defaultChrome.style.values.get("left"), "196px");
-assert.equal(defaultChrome.style.values.get("width"), "1084px");
+assert.equal(defaultMetrics.layoutReads, 0, "Subtree mutations must not force shell layout reads.");
+defaults.observers[1].callback([]);
+assert.equal(defaults.timers.size, 0, "A drained native-shell probe must not schedule another ensure pass.");
+
+const routePassesBeforeResize = defaultMetrics.routePasses;
+const rootPassesBeforeResize = defaultMetrics.rootPasses;
+defaults.observers[0].callback([]);
+assert.equal(defaults.timers.size, 1, "The fixture should begin with one pending mutation pass.");
+for (let index = 0; index < 50; index += 1) {
+  defaults.dispatchWindowEvent("resize");
+  defaults.observers[0].callback([]);
+}
+defaults.observers[1].callback([{ attributeName: "class" }]);
+assert.equal(defaults.attributes.get("data-dream-resizing"), "true");
+assert.equal(defaultMetrics.routePasses, routePassesBeforeResize, "Resize bursts must not rescan routes while dragging.");
+assert.equal(defaultMetrics.rootPasses, rootPassesBeforeResize, "Resize bursts must not recompute root theme state.");
+assert.equal(defaultMetrics.layoutReads, 0, "Resize bursts must not force layout reads.");
+assert.equal(defaults.timers.size, 1, "Resize bursts should retain one trailing timer.");
+defaults.flushTimers(179);
+assert.equal(defaultMetrics.routePasses, routePassesBeforeResize, "The route pass must wait for the resize debounce.");
+assert.equal(defaults.attributes.get("data-dream-resizing"), "true");
+defaults.flushTimers(180);
+assert.equal(defaultMetrics.routePasses, routePassesBeforeResize + 1, "Resize completion should rescan routes exactly once.");
+assert.equal(defaultMetrics.rootPasses, rootPassesBeforeResize + 1, "Resize completion should restore root theme state once.");
+assert.equal(defaultMetrics.layoutReads, 0, "Resize completion must not read layout geometry.");
+assert.equal(defaults.attributes.has("data-dream-resizing"), false);
 
 // Auto appearance must continue following the native shell after the skin is
 // already installed. The fixture makes the injected root color-scheme win
@@ -445,6 +478,10 @@ assert.equal(cached.window.__CODEX_DREAM_SKIN_STATE__.metrics.analysisRuns, 0);
 
 const previousWideState = synchronousWide.window.__CODEX_DREAM_SKIN_STATE__;
 const stableStyle = synchronousWide.nodes.get("codex-dream-skin-style");
+synchronousWide.dispatchWindowEvent("resize");
+const previousResizeTimeout = previousWideState.resizeTimeout;
+assert.equal(synchronousWide.attributes.get("data-dream-resizing"), "true");
+assert.ok(synchronousWide.timers.has(previousResizeTimeout));
 vm.runInNewContext(synchronousWide.payloadFor({
   id: "switched-wide",
   appearance: "dark",
@@ -464,6 +501,9 @@ assert.equal(stableStyle.textContent, ".fixture { color: red; }");
 assert.equal(stableStyle.dataset.dreamSkinVersion, "test");
 assert.equal(synchronousWide.rootStyle.values.get("--dream-skin-art"), 'url("blob:fixture-2")');
 assert.deepEqual(synchronousWide.revokedUrls, ["blob:fixture-1"]);
+assert.equal(synchronousWide.attributes.has("data-dream-resizing"), false, "Theme reinjection must clear resize state.");
+assert.equal(synchronousWide.timers.has(previousResizeTimeout), false, "Theme reinjection must cancel the old resize timer.");
+assert.equal(synchronousWide.windowListeners.get("resize")?.size, 1, "Theme reinjection must replace its resize listener.");
 assert.equal(previousWideState.cleanup(), false, "An old async cleanup must not remove the new theme.");
 
 const brightPixels = new Uint8ClampedArray(96 * 32 * 4);
@@ -525,12 +565,23 @@ assert.equal(banner.attributes.get("data-dream-art-wide"), "true");
 assert.equal(banner.attributes.get("data-dream-art-task-mode"), "banner");
 assert.equal(banner.attributes.get("data-dream-task-mode"), "banner");
 
+explicit.dispatchWindowEvent("resize");
+const explicitState = explicit.window.__CODEX_DREAM_SKIN_STATE__;
+const explicitResizeTimeout = explicitState.resizeTimeout;
+const explicitRoutePasses = explicitState.metrics.routePasses;
+assert.equal(explicit.attributes.get("data-dream-resizing"), "true");
+assert.ok(explicit.timers.has(explicitResizeTimeout));
 assert.equal(explicit.window.__CODEX_DREAM_SKIN_STATE__.cleanup(), true);
 assert.equal(explicit.root.classList.contains("codex-dream-skin"), false);
 assert.equal(explicit.attributes.has("data-dream-shell"), false);
 assert.equal(explicit.attributes.has("data-dream-art-safe-area"), false);
 assert.equal(explicit.attributes.has("data-dream-art-task-mode"), false);
 assert.equal(explicit.rootStyle.values.has("--dream-art-position"), false);
+assert.equal(explicit.attributes.has("data-dream-resizing"), false, "Cleanup must clear resize state.");
+assert.equal(explicit.timers.has(explicitResizeTimeout), false, "Cleanup must cancel the trailing resize timer.");
+assert.equal(explicit.windowListeners.get("resize")?.size, 0, "Cleanup must remove its resize listener.");
+explicit.flushTimers(180);
+assert.equal(explicitState.metrics.routePasses, explicitRoutePasses, "Cleanup must prevent a delayed route pass.");
 assert.equal(explicit.nodes.has("codex-dream-skin-style"), false);
 assert.equal(explicit.nodes.has("codex-dream-skin-chrome"), false);
 assert.deepEqual(explicit.revokedUrls, ["blob:fixture-1"]);

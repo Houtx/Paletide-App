@@ -4,6 +4,7 @@
   const STYLE_ID = "codex-dream-skin-style";
   const CHROME_ID = "codex-dream-skin-chrome";
   const SHELL_ATTR = "data-dream-shell";
+  const RESIZING_ATTR = "data-dream-resizing";
   const ART_ATTRS = [
     "data-dream-art-wide", "data-dream-art-safe", "data-dream-task-mode",
     "data-dream-art-safe-area", "data-dream-art-task-mode", "data-dream-art-aspect",
@@ -72,10 +73,13 @@
     cancelAnimationFrame(previous.scheduler.frame);
   }
   if (previous?.analysisTimer) clearTimeout(previous.analysisTimer);
+  if (previous?.resizeTimeout) clearTimeout(previous.resizeTimeout);
   if (previous?.resizeHandler) window.removeEventListener("resize", previous.resizeHandler);
   if (previous?.mediaHandler && previous?.mediaQuery) {
     try { previous.mediaQuery.removeEventListener("change", previous.mediaHandler); } catch {}
   }
+  document.documentElement?.removeAttribute(RESIZING_ATTR);
+  document.getElementById(CHROME_ID)?.remove();
 
   const cssString = (value) => JSON.stringify(String(value ?? ""));
 
@@ -91,13 +95,6 @@
     if (root.getAttribute(name) !== normalized) {
       root.setAttribute(name, normalized);
       metrics.attributeWrites += 1;
-    }
-  };
-
-  const setTextContent = (node, value) => {
-    if (node && node.textContent !== value) {
-      node.textContent = value;
-      metrics.textWrites += 1;
     }
   };
 
@@ -523,10 +520,6 @@
     image.src = artUrl;
   });
 
-  let chromeParts = null;
-  let observedShellMain = null;
-  let resizeObserver = null;
-
   const ensureStyle = (root) => {
     let style = document.getElementById(STYLE_ID);
     if (!style) {
@@ -551,15 +544,14 @@
     setStyleProperty(root, "--dream-skin-art", `url("${artUrl}")`);
     applyTheme(root, shell);
     applyArtMetadata(root);
-    root.classList.add("codex-dream-skin");
+    if (!root.classList.contains("codex-dream-skin")) root.classList.add("codex-dream-skin");
     return shell;
   };
 
-  const syncRouteState = (shell, { layout = false } = {}) => {
+  const syncRouteState = () => {
     metrics.routePasses += 1;
     const root = document.documentElement;
     if (!root) return;
-    shell ||= root.getAttribute(SHELL_ATTR) || resolvedShell();
     const shellMain = document.querySelector("main.main-surface") || document.querySelector("main");
     const homeIndicator = document.querySelector('[data-testid="home-icon"]');
     const home = homeIndicator?.closest('[role="main"]') ||
@@ -579,68 +571,16 @@
     for (const candidate of homeUtilityBars) candidate.classList.add("dream-skin-home-utility");
 
     if (!shellMain || !document.body) return;
-    if (observedShellMain !== shellMain) {
-      resizeObserver?.disconnect();
-      resizeObserver?.observe(shellMain);
-      observedShellMain = shellMain;
-      layout = true;
-    }
     shellMain.classList.toggle("dream-skin-home-shell", Boolean(home));
-    let chrome = document.getElementById(CHROME_ID);
-    let created = false;
-    if (!chrome || chrome.parentElement !== document.body) {
-      chrome?.remove();
-      chrome = document.createElement("div");
-      chrome.id = CHROME_ID;
-      chrome.setAttribute("aria-hidden", "true");
-      chrome.innerHTML = `
-        <div class="dream-skin-brand">
-          <span class="dream-skin-portal-mark">◉</span>
-          <span><b></b><small></small></span>
-        </div>
-        <div class="dream-skin-status"><i></i><span></span></div>
-        <div class="dream-skin-quote"></div>
-        <div class="dream-skin-particles"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
-        <div class="dream-skin-orbit"></div>`;
-      document.body.appendChild(chrome);
-      created = true;
-      chromeParts = null;
-    }
-    if (!chromeParts || chromeParts.chrome !== chrome) {
-      chromeParts = {
-        chrome,
-        name: chrome.querySelector(".dream-skin-brand b"),
-        subtitle: chrome.querySelector(".dream-skin-brand small"),
-        status: chrome.querySelector(".dream-skin-status span"),
-        quote: chrome.querySelector(".dream-skin-quote"),
-      };
-    }
-    setTextContent(chromeParts.name, THEME.name || "Paletide");
-    setTextContent(chromeParts.subtitle, THEME.brandSubtitle || "PALETIDE");
-    setTextContent(chromeParts.status, THEME.statusText || "PALETIDE ACTIVE");
-    setTextContent(chromeParts.quote, THEME.quote || "MAKE SOMETHING WONDERFUL");
-    if (layout || created) {
-      metrics.layoutReads += 1;
-      const shellBox = shellMain.getBoundingClientRect();
-      setStyleProperty(chrome, "left", `${Math.round(shellBox.left)}px`);
-      setStyleProperty(chrome, "top", `${Math.round(shellBox.top)}px`);
-      setStyleProperty(chrome, "width", `${Math.round(shellBox.width)}px`);
-      setStyleProperty(chrome, "height", `${Math.round(shellBox.height)}px`);
-    }
-    chrome.classList.toggle("dream-skin-home-shell", Boolean(home));
-    if (chrome.dataset.dreamShell !== shell) {
-      chrome.dataset.dreamShell = shell;
-      metrics.attributeWrites += 1;
-    }
   };
 
-  const ensure = ({ root: rootPass = true, route = true, layout = true } = {}) => {
+  const ensure = ({ root: rootPass = true, route = true } = {}) => {
     if (window[DISABLED_KEY]) return;
     const root = document.documentElement;
     if (!root) return;
     metrics.ensureCalls += 1;
-    const shell = rootPass ? applyRootState(root) : null;
-    if (route) syncRouteState(shell, { layout });
+    if (rootPass) applyRootState(root);
+    if (route) syncRouteState();
   };
 
   const cleanup = () => {
@@ -649,6 +589,7 @@
     window[DISABLED_KEY] = true;
     document.documentElement?.classList.remove("codex-dream-skin");
     document.documentElement?.removeAttribute(SHELL_ATTR);
+    document.documentElement?.removeAttribute(RESIZING_ATTR);
     for (const name of ART_ATTRS) document.documentElement?.removeAttribute(name);
     document.documentElement?.style.removeProperty("--dream-skin-art");
     for (const name of THEME_VARIABLES) document.documentElement?.style.removeProperty(name);
@@ -659,13 +600,13 @@
     document.getElementById(CHROME_ID)?.remove();
     state?.observer?.disconnect();
     state?.rootObserver?.disconnect();
-    state?.resizeObserver?.disconnect();
     if (state?.timer) clearInterval(state.timer);
     if (state?.scheduler?.timeout) clearTimeout(state.scheduler.timeout);
     if (state?.scheduler?.frame != null && typeof cancelAnimationFrame === "function") {
       cancelAnimationFrame(state.scheduler.frame);
     }
     if (analysisTimer) clearTimeout(analysisTimer);
+    if (state?.resizeTimeout) clearTimeout(state.resizeTimeout);
     if (state?.resizeHandler) window.removeEventListener("resize", state.resizeHandler);
     if (state?.mediaHandler && state?.mediaQuery) {
       try { state.mediaQuery.removeEventListener("change", state.mediaHandler); } catch {}
@@ -675,24 +616,28 @@
     return true;
   };
 
-  const scheduler = { timeout: null, frame: null, root: false, route: false, layout: false };
-  const flushScheduledEnsure = () => {
+  const isResizing = () => document.documentElement?.getAttribute(RESIZING_ATTR) === "true";
+  const scheduler = { timeout: null, frame: null, root: false, route: false };
+  const resetScheduler = () => {
     if (scheduler.frame !== null && typeof cancelAnimationFrame === "function") {
       cancelAnimationFrame(scheduler.frame);
     }
     if (scheduler.timeout) clearTimeout(scheduler.timeout);
     scheduler.frame = null;
     scheduler.timeout = null;
-    const pending = { root: scheduler.root, route: scheduler.route, layout: scheduler.layout };
     scheduler.root = false;
     scheduler.route = false;
-    scheduler.layout = false;
+  };
+  const flushScheduledEnsure = () => {
+    const pending = { root: scheduler.root, route: scheduler.route };
+    resetScheduler();
+    if (isResizing()) return;
     ensure(pending);
   };
-  const scheduleEnsure = ({ root = false, route = true, layout = false } = {}) => {
+  const scheduleEnsure = ({ root = false, route = true } = {}) => {
+    if (isResizing()) return;
     scheduler.root ||= root;
     scheduler.route ||= route;
-    scheduler.layout ||= layout;
     if (scheduler.timeout || scheduler.frame !== null) return;
     if (typeof requestAnimationFrame === "function") {
       scheduler.frame = requestAnimationFrame(flushScheduledEnsure);
@@ -702,14 +647,30 @@
     }
   };
   const observer = new MutationObserver(() => scheduleEnsure({ route: true }));
-  rootObserver = new MutationObserver(() => {
-    if (samplingNativeShell) return;
+  rootObserver = new MutationObserver((records) => {
+    if (samplingNativeShell || records.length === 0) return;
     scheduleEnsure({ root: true, route: true });
   });
-  const resizeHandler = () => scheduleEnsure({ route: true, layout: true });
-  if (typeof ResizeObserver === "function") {
-    resizeObserver = new ResizeObserver(() => scheduleEnsure({ route: true, layout: true }));
-  }
+  let resizeTimeout = null;
+  const finishResize = () => {
+    resizeTimeout = null;
+    const state = window[STATE_KEY];
+    if (state?.installToken !== installToken || window[DISABLED_KEY]) return;
+    state.resizeTimeout = null;
+    document.documentElement?.removeAttribute(RESIZING_ATTR);
+    ensure();
+  };
+  const resizeHandler = () => {
+    if (window[DISABLED_KEY]) return;
+    const root = document.documentElement;
+    if (!root) return;
+    if (!isResizing()) resetScheduler();
+    setAttribute(root, RESIZING_ATTR, "true");
+    if (resizeTimeout) clearTimeout(resizeTimeout);
+    resizeTimeout = setTimeout(finishResize, 180);
+    const state = window[STATE_KEY];
+    if (state?.installToken === installToken) state.resizeTimeout = resizeTimeout;
+  };
 
   let mediaQuery = null;
   let mediaHandler = null;
@@ -723,10 +684,10 @@
     cleanup,
     observer,
     rootObserver,
-    resizeObserver,
     timer: null,
     scheduler,
     resizeHandler,
+    resizeTimeout,
     mediaQuery,
     mediaHandler,
     artUrl,
@@ -739,7 +700,7 @@
     detectShellMode,
   };
   const firstEnsureStartedAt = now();
-  ensure({ layout: !previous || !document.getElementById(CHROME_ID) });
+  ensure();
   metrics.firstEnsureMs = Number((now() - firstEnsureStartedAt).toFixed(3));
   if (previous?.artUrl && previous.artUrl !== artUrl) URL.revokeObjectURL(previous.artUrl);
 
@@ -757,7 +718,9 @@
       attributeFilter: ["class", "data-theme", "data-appearance", "data-color-mode", "style"],
     });
   }
-  const timer = setInterval(() => ensure(), 4000);
+  const timer = setInterval(() => {
+    if (!isResizing()) ensure();
+  }, 4000);
   window[STATE_KEY].timer = timer;
   window.addEventListener("resize", resizeHandler, { passive: true });
   if (mediaHandler && mediaQuery) {
@@ -774,7 +737,7 @@
       analysisCache.set(THEME.artKey, analysis);
       while (analysisCache.size > 8) analysisCache.delete(analysisCache.keys().next().value);
     }
-    ensure({ root: true, route: false, layout: false });
+    ensure({ root: true, route: false });
   }).catch(() => {});
   return {
     installed: true,

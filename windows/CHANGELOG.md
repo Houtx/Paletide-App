@@ -1,5 +1,11 @@
 # Paletide Windows Changelog
 
+## 1.5.1 — 2026-07-18
+
+### 版本同步
+
+- 与 macOS 1.5.1 共享发行版本标识；本次窗口缩放性能修复仅影响 macOS renderer，Windows 行为保持不变。
+
 ## 1.5.0 — 2026-07-18
 
 ### 品牌
