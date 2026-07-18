@@ -894,6 +894,27 @@ COMMAND_RUNNER_TEST="$TMP/command-runner-test"
   -o "$COMMAND_RUNNER_TEST"
 "$COMMAND_RUNNER_TEST"
 
+# Beginner-facing import guidance is derived from the same safe-area and task
+# mode enums that are written into theme.json.
+IMPORT_PREVIEW_TEST="$TMP/import-theme-preview-test"
+/usr/bin/xcrun swiftc \
+  -swift-version 5 \
+  -parse-as-library \
+  "$ROOT/app/Sources/Models.swift" \
+  "$ROOT/tests/import-theme-preview.test.swift" \
+  -o "$IMPORT_PREVIEW_TEST"
+"$IMPORT_PREVIEW_TEST"
+
+PREVIEW_ANALYSIS_TEST="$TMP/theme-preview-analysis-test"
+/usr/bin/xcrun swiftc \
+  -swift-version 5 \
+  -parse-as-library \
+  "$ROOT/app/Sources/Models.swift" \
+  "$ROOT/app/Sources/ThemePreviewAnalysis.swift" \
+  "$ROOT/tests/theme-preview-analysis.test.swift" \
+  -o "$PREVIEW_ANALYSIS_TEST"
+"$PREVIEW_ANALYSIS_TEST"
+
 # The customer app must be a signed universal bundle whose embedded engine is
 # complete but does not recursively contain development app sources.
 TEST_APP="$TMP/Paletide.app"

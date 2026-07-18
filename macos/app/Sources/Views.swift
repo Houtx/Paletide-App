@@ -675,6 +675,465 @@ private struct StatusRow: View {
   }
 }
 
+private enum ThemePreviewPage: String, CaseIterable, Identifiable {
+  case home
+  case task
+
+  var id: String { rawValue }
+
+  var title: String {
+    switch self {
+    case .home: return "首页效果"
+    case .task: return "任务页效果"
+    }
+  }
+
+  var symbol: String {
+    switch self {
+    case .home: return "house"
+    case .task: return "bubble.left.and.bubble.right"
+    }
+  }
+}
+
+private struct ThemePreviewArtwork: View {
+  let image: NSImage
+  let focus: ThemePreviewFocus
+
+  var body: some View {
+    GeometryReader { geometry in
+      let container = geometry.size
+      let imageRatio = max(0.000_001, image.size.width / image.size.height)
+      let containerRatio = max(0.000_001, container.width / container.height)
+      let renderedWidth = imageRatio >= containerRatio ? container.height * imageRatio : container.width
+      let renderedHeight = imageRatio >= containerRatio ? container.height : container.width / imageRatio
+      let originX = (container.width - renderedWidth) * CGFloat(focus.x)
+      let originY = (container.height - renderedHeight) * CGFloat(focus.y)
+
+      Image(nsImage: image)
+        .resizable()
+        .interpolation(.high)
+        .frame(width: renderedWidth, height: renderedHeight)
+        .position(x: originX + renderedWidth / 2, y: originY + renderedHeight / 2)
+    }
+    .clipped()
+  }
+}
+
+private struct ThemeImportPreview: View {
+  @Environment(\.colorScheme) private var colorScheme
+
+  let image: NSImage?
+  let analysis: ThemeImagePreviewAnalysis?
+  let page: ThemePreviewPage
+  let appearance: ThemeAppearance
+  let safeArea: ThemeSafeArea
+  let taskMode: ThemeTaskMode
+  let imageAspectRatio: Double
+  let automaticFocus: Bool
+  let focusX: Double
+  let focusY: Double
+
+  var body: some View {
+    Group {
+      switch page {
+      case .home:
+        homePreview
+      case .task:
+        taskPreview
+      }
+    }
+    .clipShape(RoundedRectangle(cornerRadius: 6))
+    .overlay {
+      RoundedRectangle(cornerRadius: 6)
+        .stroke(Color(nsColor: .separatorColor))
+    }
+    .accessibilityElement(children: .ignore)
+    .accessibilityLabel(accessibilitySummary)
+  }
+
+  private var isLight: Bool {
+    switch appearance {
+    case .light: return true
+    case .dark: return false
+    case .auto: return colorScheme == .light
+    }
+  }
+
+  private var shellBackground: Color {
+    isLight ? Color(red: 0.94, green: 0.95, blue: 0.96) : Color(red: 0.075, green: 0.085, blue: 0.105)
+  }
+
+  private var panelBackground: Color {
+    isLight ? Color.white : Color(red: 0.12, green: 0.13, blue: 0.16)
+  }
+
+  private var secondaryPanelBackground: Color {
+    isLight ? Color(red: 0.89, green: 0.91, blue: 0.92) : Color(red: 0.17, green: 0.18, blue: 0.21)
+  }
+
+  private var foreground: Color { isLight ? .black : .white }
+
+  private var resolvedSafeArea: ThemeSafeArea {
+    safeArea.resolved(using: analysis?.safeArea)
+  }
+
+  private var effectiveFocus: ThemePreviewFocus {
+    safeArea.previewFocus(
+      automaticFocus: automaticFocus,
+      manualX: focusX,
+      manualY: focusY,
+      inferredSafeArea: analysis?.safeArea,
+      inferredX: analysis?.focusX,
+      inferredY: analysis?.focusY
+    )
+  }
+
+  private var homeContentAlignment: Alignment {
+    switch resolvedSafeArea.previewPlacement {
+    case .trailing: return .trailing
+    case .center, .automatic: return .center
+    default: return .leading
+    }
+  }
+
+  private var homeStackAlignment: HorizontalAlignment {
+    switch resolvedSafeArea.previewPlacement {
+    case .trailing: return .trailing
+    case .center, .automatic: return .center
+    default: return .leading
+    }
+  }
+
+  private var taskStyle: ThemeTaskPreviewStyle {
+    taskMode.previewStyle(forAspectRatio: imageAspectRatio)
+  }
+
+  @ViewBuilder
+  private var previewArtwork: some View {
+    if let image {
+      ThemePreviewArtwork(image: image, focus: effectiveFocus)
+    } else {
+      ZStack {
+        secondaryPanelBackground
+        ProgressView()
+          .controlSize(.small)
+      }
+    }
+  }
+
+  private var accessibilitySummary: String {
+    let focusSummary = automaticFocus
+      ? "自动焦点。"
+      : "水平焦点 \(Int((focusX * 100).rounded()))%，垂直焦点 \(Int((focusY * 100).rounded()))%。"
+    switch page {
+    case .home: return "首页效果预览。\(safeAreaSummary)\(focusSummary)"
+    case .task: return "任务页效果预览。\(taskMode.detail(forAspectRatio: imageAspectRatio))\(focusSummary)"
+    }
+  }
+
+  private var safeAreaSummary: String {
+    if safeArea == .auto {
+      guard analysis != nil else { return "正在分析首页文字位置。" }
+      return "自动推荐为\(resolvedSafeArea.title)。"
+    }
+    return safeArea.detail
+  }
+
+  private var badgeText: String {
+    switch page {
+    case .home:
+      if safeArea == .auto {
+        return analysis == nil ? "分析中" : "自动 · \(resolvedSafeArea.title)"
+      }
+      return safeArea.title
+    case .task:
+      let result: String
+      switch taskStyle {
+      case .taskBackground: result = "任务区背景"
+      case .topBanner: result = "顶部横幅"
+      case .windowBackground: result = "整窗背景"
+      case .hidden: result = "仅主题配色"
+      }
+      return taskMode == .auto ? "自动 · \(result)" : result
+    }
+  }
+
+  private var homePreview: some View {
+    GeometryReader { geometry in
+      let sidebarWidth = max(68, geometry.size.width * 0.17)
+      ZStack(alignment: .topTrailing) {
+        shellBackground
+        HStack(spacing: 0) {
+          previewSidebar(width: sidebarWidth, translucent: false)
+          VStack(spacing: 0) {
+            previewTopBar
+            VStack(spacing: 10) {
+              ZStack {
+                previewArtwork
+                homeScrim
+                homeContent
+              }
+              .frame(maxWidth: .infinity)
+              .frame(height: 154)
+              .clipShape(RoundedRectangle(cornerRadius: 5))
+
+              HStack(spacing: 8) {
+                ForEach(0..<3, id: \.self) { index in
+                  VStack(alignment: .leading, spacing: 5) {
+                    RoundedRectangle(cornerRadius: 2)
+                      .fill(foreground.opacity(0.12))
+                      .frame(height: 16)
+                    RoundedRectangle(cornerRadius: 2)
+                      .fill(foreground.opacity(0.08))
+                      .frame(width: CGFloat(42 + index * 7), height: 5)
+                  }
+                  .padding(8)
+                  .frame(maxWidth: .infinity, alignment: .leading)
+                  .background(panelBackground.opacity(0.78))
+                  .clipShape(RoundedRectangle(cornerRadius: 4))
+                }
+              }
+              Spacer(minLength: 0)
+            }
+            .padding(11)
+          }
+        }
+        previewBadge
+      }
+    }
+  }
+
+  private var taskPreview: some View {
+    GeometryReader { geometry in
+      let sidebarWidth = max(68, geometry.size.width * 0.17)
+      ZStack(alignment: .topTrailing) {
+        shellBackground
+        if taskStyle == .windowBackground {
+          previewArtwork
+          (isLight ? Color.white : Color.black).opacity(isLight ? 0.44 : 0.48)
+        }
+
+        HStack(spacing: 0) {
+          previewSidebar(width: sidebarWidth, translucent: taskStyle == .windowBackground)
+          VStack(spacing: 0) {
+            previewTopBar
+            ZStack {
+              taskSurface
+              taskContent
+            }
+          }
+        }
+        previewBadge
+      }
+    }
+  }
+
+  private func previewSidebar(width: CGFloat, translucent: Bool) -> some View {
+    VStack(alignment: .leading, spacing: 12) {
+      HStack(spacing: 6) {
+        RoundedRectangle(cornerRadius: 4)
+          .fill(brandColor.opacity(0.82))
+          .frame(width: 18, height: 18)
+        RoundedRectangle(cornerRadius: 2)
+          .fill(foreground.opacity(0.28))
+          .frame(width: 28, height: 6)
+      }
+      ForEach(0..<4, id: \.self) { index in
+        HStack(spacing: 7) {
+          Circle()
+            .fill(foreground.opacity(index == 0 ? 0.38 : 0.18))
+            .frame(width: 7, height: 7)
+          RoundedRectangle(cornerRadius: 2)
+            .fill(foreground.opacity(index == 0 ? 0.30 : 0.14))
+            .frame(width: CGFloat(28 + index * 4), height: 5)
+        }
+      }
+      Spacer(minLength: 0)
+    }
+    .padding(.horizontal, 11)
+    .padding(.vertical, 13)
+    .frame(width: width)
+    .frame(maxHeight: .infinity, alignment: .leading)
+    .background(panelBackground.opacity(translucent ? 0.72 : 1))
+  }
+
+  private var previewTopBar: some View {
+    HStack(spacing: 5) {
+      Circle().fill(Color.red.opacity(0.65)).frame(width: 6, height: 6)
+      Circle().fill(Color.yellow.opacity(0.72)).frame(width: 6, height: 6)
+      Circle().fill(Color.green.opacity(0.62)).frame(width: 6, height: 6)
+      Spacer()
+      RoundedRectangle(cornerRadius: 2)
+        .fill(foreground.opacity(0.14))
+        .frame(width: 42, height: 5)
+    }
+    .padding(.horizontal, 10)
+    .frame(height: 27)
+    .background(panelBackground.opacity(taskStyle == .windowBackground ? 0.70 : 0.96))
+  }
+
+  @ViewBuilder
+  private var homeScrim: some View {
+    let scrim = isLight ? Color.white : Color.black
+    switch resolvedSafeArea.previewPlacement {
+    case .leading:
+      LinearGradient(
+        colors: [scrim.opacity(0.82), scrim.opacity(0.50), .clear],
+        startPoint: .leading,
+        endPoint: .trailing
+      )
+    case .trailing:
+      LinearGradient(
+        colors: [.clear, scrim.opacity(0.50), scrim.opacity(0.82)],
+        startPoint: .leading,
+        endPoint: .trailing
+      )
+    case .center, .automatic:
+      RadialGradient(
+        colors: [scrim.opacity(0.76), scrim.opacity(0.28), .clear],
+        center: .center,
+        startRadius: 0,
+        endRadius: 190
+      )
+    case .unreserved:
+      scrim.opacity(isLight ? 0.34 : 0.26)
+    }
+  }
+
+  private var homeContent: some View {
+    VStack(alignment: homeStackAlignment, spacing: 7) {
+      Circle()
+        .fill(foreground.opacity(0.82))
+        .frame(width: 18, height: 18)
+      RoundedRectangle(cornerRadius: 2)
+        .fill(foreground.opacity(0.86))
+        .frame(width: 92, height: 9)
+      RoundedRectangle(cornerRadius: 2)
+        .fill(foreground.opacity(0.54))
+        .frame(width: 118, height: 6)
+      RoundedRectangle(cornerRadius: 4)
+        .fill(brandColor.opacity(0.88))
+        .frame(width: 66, height: 17)
+    }
+    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: homeContentAlignment)
+    .padding(.horizontal, 18)
+  }
+
+  @ViewBuilder
+  private var taskSurface: some View {
+    switch taskStyle {
+    case .windowBackground:
+      (isLight ? Color.white : Color.black).opacity(isLight ? 0.24 : 0.32)
+    case .taskBackground:
+      ZStack {
+        previewArtwork
+        taskShade
+      }
+    case .topBanner:
+      GeometryReader { geometry in
+        ZStack(alignment: .top) {
+          shellBackground
+          ZStack {
+            previewArtwork
+            taskShade
+          }
+          .frame(height: geometry.size.height * 0.47)
+          .clipped()
+        }
+      }
+    case .hidden:
+      shellBackground
+    }
+  }
+
+  @ViewBuilder
+  private var taskShade: some View {
+    let shade = isLight ? Color.white : Color.black
+    switch resolvedSafeArea.previewPlacement {
+    case .trailing:
+      LinearGradient(
+        colors: [.clear, shade.opacity(0.44), shade.opacity(0.72)],
+        startPoint: .leading,
+        endPoint: .trailing
+      )
+    case .center, .automatic:
+      RadialGradient(
+        colors: [shade.opacity(0.54), shade.opacity(0.24)],
+        center: .center,
+        startRadius: 0,
+        endRadius: 220
+      )
+    default:
+      LinearGradient(
+        colors: [shade.opacity(0.72), shade.opacity(0.42), .clear],
+        startPoint: .leading,
+        endPoint: .trailing
+      )
+    }
+  }
+
+  private var taskContent: some View {
+    VStack(spacing: 9) {
+      HStack {
+        RoundedRectangle(cornerRadius: 5)
+          .fill(panelBackground.opacity(0.88))
+          .frame(width: 126, height: 28)
+        Spacer()
+      }
+      HStack {
+        Spacer()
+        RoundedRectangle(cornerRadius: 5)
+          .fill(secondaryPanelBackground.opacity(0.90))
+          .frame(width: 104, height: 24)
+      }
+      HStack {
+        RoundedRectangle(cornerRadius: 5)
+          .fill(panelBackground.opacity(0.88))
+          .frame(width: 148, height: 36)
+        Spacer()
+      }
+      Spacer(minLength: 0)
+      RoundedRectangle(cornerRadius: 7)
+        .fill(panelBackground.opacity(0.94))
+        .overlay {
+          RoundedRectangle(cornerRadius: 7)
+            .stroke(foreground.opacity(0.16))
+        }
+        .frame(height: 31)
+    }
+    .padding(13)
+  }
+
+  private var previewBadge: some View {
+    Text(badgeText)
+      .font(.caption2.weight(.semibold))
+      .foregroundStyle(foreground.opacity(0.92))
+      .padding(.horizontal, 8)
+      .padding(.vertical, 5)
+      .background(panelBackground.opacity(0.86))
+      .clipShape(RoundedRectangle(cornerRadius: 4))
+      .padding(9)
+  }
+}
+
+private struct SettingHelpText: View {
+  let text: String
+
+  var body: some View {
+    HStack(alignment: .top, spacing: 6) {
+      Image(systemName: "info.circle.fill")
+        .font(.caption)
+        .foregroundStyle(brandColor)
+      Text(text)
+        .font(.caption)
+        .foregroundStyle(.secondary)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+    .frame(minHeight: 32, alignment: .topLeading)
+  }
+}
+
 private struct ImportThemeSheet: View {
   @EnvironmentObject private var model: AppModel
   @Environment(\.dismiss) private var dismiss
@@ -684,12 +1143,16 @@ private struct ImportThemeSheet: View {
   @State private var appearance: ThemeAppearance = .auto
   @State private var safeArea: ThemeSafeArea = .auto
   @State private var taskMode: ThemeTaskMode = .auto
+  @State private var previewPage: ThemePreviewPage = .home
   @State private var automaticFocus = true
   @State private var focusX = 0.5
   @State private var focusY = 0.5
+  @State private var previewAsset: ThemeImagePreviewAsset?
+  private let imageAspectRatio: Double
 
   init(selection: ImportSelection) {
     self.selection = selection
+    imageAspectRatio = themeImageAspectRatio(at: selection.imageURL) ?? (16.0 / 9.0)
     let suggested = selection.imageURL.deletingPathExtension().lastPathComponent
     _name = State(initialValue: suggested.isEmpty ? "我的主题" : suggested)
   }
@@ -708,85 +1171,112 @@ private struct ImportThemeSheet: View {
 
       Divider()
 
-      HStack(alignment: .top, spacing: 24) {
-        VStack(alignment: .leading, spacing: 10) {
-          ZStack(alignment: safeAreaAlignment) {
-            ThemeImage(url: selection.imageURL)
-              .frame(width: 420, height: 236)
-              .clipped()
-
-            if safeArea != .auto && safeArea != .none {
-              Rectangle()
-                .fill(.ultraThinMaterial)
-                .frame(width: safeArea == .center ? 180 : 190)
-                .overlay {
-                  Image(systemName: "text.alignleft")
-                    .font(.system(size: 22))
-                    .foregroundStyle(.secondary)
-                }
+      ScrollView {
+        HStack(alignment: .top, spacing: 24) {
+          VStack(alignment: .leading, spacing: 10) {
+            Picker("预览页面", selection: $previewPage) {
+              ForEach(ThemePreviewPage.allCases) { option in
+                Label(option.title, systemImage: option.symbol).tag(option)
+              }
             }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+
+            ThemeImportPreview(
+              image: previewAsset?.image,
+              analysis: previewAsset?.analysis,
+              page: previewPage,
+              appearance: appearance,
+              safeArea: safeArea,
+              taskMode: taskMode,
+              imageAspectRatio: imageAspectRatio,
+              automaticFocus: automaticFocus,
+              focusX: focusX,
+              focusY: focusY
+            )
+            .frame(width: 480, height: 270)
+            .animation(.easeInOut(duration: 0.16), value: previewPage)
+            .animation(.easeInOut(duration: 0.16), value: safeArea)
+            .animation(.easeInOut(duration: 0.16), value: taskMode)
+
+            Label(selection.imageURL.lastPathComponent, systemImage: "photo")
+              .font(.caption)
+              .foregroundStyle(.secondary)
+              .lineLimit(1)
           }
-          .clipShape(RoundedRectangle(cornerRadius: 6))
-          .overlay { RoundedRectangle(cornerRadius: 6).stroke(Color(nsColor: .separatorColor)) }
+          .frame(width: 480, alignment: .leading)
 
-          Text(selection.imageURL.lastPathComponent)
-            .font(.caption)
-            .foregroundStyle(.secondary)
-            .lineLimit(1)
-        }
-
-        VStack(alignment: .leading, spacing: 16) {
-          FieldLabel("主题名称")
-          TextField("主题名称", text: $name)
-            .textFieldStyle(.roundedBorder)
-
-          FieldLabel("外观")
-          Picker("外观", selection: $appearance) {
-            ForEach(ThemeAppearance.allCases) { option in Text(option.title).tag(option) }
-          }
-          .pickerStyle(.segmented)
-          .labelsHidden()
-
-          HStack(spacing: 12) {
+          VStack(alignment: .leading, spacing: 14) {
             VStack(alignment: .leading, spacing: 6) {
-              FieldLabel("内容位置")
-              Picker("内容位置", selection: $safeArea) {
+              FieldLabel("主题名称")
+              TextField("主题名称", text: $name)
+                .textFieldStyle(.roundedBorder)
+            }
+
+            VStack(alignment: .leading, spacing: 6) {
+              FieldLabel("外观")
+              Picker("外观", selection: $appearance) {
+                ForEach(ThemeAppearance.allCases) { option in Text(option.title).tag(option) }
+              }
+              .pickerStyle(.segmented)
+              .labelsHidden()
+              SettingHelpText(text: appearance.detail)
+            }
+
+            VStack(alignment: .leading, spacing: 6) {
+              FieldLabel("首页文字位置")
+              Picker("首页文字位置", selection: $safeArea) {
                 ForEach(ThemeSafeArea.allCases) { option in Text(option.title).tag(option) }
               }
+              .pickerStyle(.segmented)
               .labelsHidden()
+              SettingHelpText(text: safeAreaHelpText)
             }
+
             VStack(alignment: .leading, spacing: 6) {
-              FieldLabel("任务页")
-              Picker("任务页", selection: $taskMode) {
+              FieldLabel("任务页背景")
+              Picker("任务页背景", selection: $taskMode) {
                 ForEach(ThemeTaskMode.allCases) { option in Text(option.title).tag(option) }
               }
+              .pickerStyle(.segmented)
               .labelsHidden()
+              SettingHelpText(text: taskMode.detail(forAspectRatio: imageAspectRatio))
             }
-          }
 
-          Toggle("自动识别画面焦点", isOn: $automaticFocus)
-          if !automaticFocus {
-            VStack(spacing: 8) {
-              HStack {
-                Text("水平")
-                  .font(.caption)
-                  .frame(width: 34, alignment: .leading)
-                Slider(value: $focusX, in: 0...1)
-              }
-              HStack {
-                Text("垂直")
-                  .font(.caption)
-                  .frame(width: 34, alignment: .leading)
-                Slider(value: $focusY, in: 0...1)
+            Toggle("自动识别画面焦点", isOn: $automaticFocus)
+            if !automaticFocus {
+              VStack(spacing: 8) {
+                HStack {
+                  Text(horizontalFocusLocked ? "水平（由位置决定）" : "水平")
+                    .font(.caption)
+                    .frame(width: 104, alignment: .leading)
+                  Slider(value: $focusX, in: 0...1)
+                    .disabled(horizontalFocusLocked)
+                    .accessibilityLabel("水平焦点")
+                    .accessibilityValue("\(Int((focusX * 100).rounded()))%")
+                }
+                HStack {
+                  Text("垂直")
+                    .font(.caption)
+                    .frame(width: 104, alignment: .leading)
+                  Slider(value: $focusY, in: 0...1)
+                    .accessibilityLabel("垂直焦点")
+                    .accessibilityValue("\(Int((focusY * 100).rounded()))%")
+                }
+                if horizontalFocusLocked {
+                  Text("靠左或靠右会固定横向裁切；仍可调整垂直焦点。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                }
               }
             }
           }
+          .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(20)
       }
-      .padding(20)
 
-      Spacer(minLength: 0)
       Divider()
       HStack {
         Button("取消") {
@@ -798,7 +1288,7 @@ private struct ImportThemeSheet: View {
         Label("请仅使用你有权使用的图片", systemImage: "checkmark.shield")
           .font(.caption)
           .foregroundStyle(.secondary)
-          .lineLimit(1)
+          .fixedSize(horizontal: false, vertical: true)
         Spacer()
         Button {
           let options = ThemeImportOptions(
@@ -819,7 +1309,12 @@ private struct ImportThemeSheet: View {
       }
       .padding(16)
     }
-    .frame(width: 790, height: automaticFocus ? 485 : 545)
+    .frame(width: 920, height: 550)
+    .onChange(of: safeArea) { _ in previewPage = .home }
+    .onChange(of: taskMode) { _ in previewPage = .task }
+    .task(id: selection.imageURL.path) {
+      previewAsset = await loadThemeImagePreviewAsset(at: selection.imageURL)
+    }
     .interactiveDismissDisabled(model.isBusy)
     .overlay {
       if model.isBusy {
@@ -828,12 +1323,24 @@ private struct ImportThemeSheet: View {
     }
   }
 
-  private var safeAreaAlignment: Alignment {
-    switch safeArea {
-    case .left: return .leading
-    case .right: return .trailing
-    default: return .center
+  private var resolvedSafeArea: ThemeSafeArea {
+    safeArea.resolved(using: previewAsset?.analysis.safeArea)
+  }
+
+  private var horizontalFocusLocked: Bool {
+    resolvedSafeArea == .left || resolvedSafeArea == .right
+  }
+
+  private var safeAreaHelpText: String {
+    guard safeArea == .auto else { return safeArea.detail }
+    guard previewAsset != nil else { return "正在分析图片，完成后会显示预计的首页文字位置。" }
+    let position: String
+    switch resolvedSafeArea {
+    case .left: position = "左侧"
+    case .right: position = "右侧"
+    default: position = "中间"
     }
+    return "自动推荐：预计将首页文字放在\(position)；应用时会再次分析。"
   }
 }
 

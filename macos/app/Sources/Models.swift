@@ -38,6 +38,14 @@ enum ThemeAppearance: String, CaseIterable, Identifiable, Codable {
     case .dark: return "深色"
     }
   }
+
+  var detail: String {
+    switch self {
+    case .auto: return "跟随 Codex 当前外观；预览暂按这台 Mac 的外观显示。"
+    case .light: return "主题固定使用浅色界面。"
+    case .dark: return "主题固定使用深色界面。"
+    }
+  }
 }
 
 enum ThemeSafeArea: String, CaseIterable, Identifiable, Codable {
@@ -51,13 +59,73 @@ enum ThemeSafeArea: String, CaseIterable, Identifiable, Codable {
 
   var title: String {
     switch self {
-    case .auto: return "自动"
-    case .left: return "左侧"
-    case .right: return "右侧"
+    case .auto: return "自动推荐"
+    case .left: return "靠左"
+    case .right: return "靠右"
     case .center: return "居中"
-    case .none: return "不保留"
+    case .none: return "不预留"
     }
   }
+
+  var detail: String {
+    switch self {
+    case .auto: return "应用时分析图片，把首页文字放到较空的一侧；判断不明显时居中。"
+    case .left: return "首页文字靠左，适合主体位于右侧的图片。"
+    case .right: return "首页文字靠右，适合主体位于左侧的图片。"
+    case .center: return "首页文字居中，适合主体分布在画面两侧的图片。"
+    case .none: return "不单独预留文字区域，首页文字会覆盖在图片上。"
+    }
+  }
+
+  var previewPlacement: ThemeContentPreviewPlacement {
+    switch self {
+    case .auto: return .automatic
+    case .left: return .leading
+    case .right: return .trailing
+    case .center: return .center
+    case .none: return .unreserved
+    }
+  }
+
+  func resolved(using inferred: ThemeSafeArea?) -> ThemeSafeArea {
+    guard self == .auto else { return self }
+    switch inferred {
+    case .left, .right, .center: return inferred ?? .center
+    default: return .center
+    }
+  }
+
+  func previewFocus(
+    automaticFocus: Bool,
+    manualX: Double,
+    manualY: Double,
+    inferredSafeArea: ThemeSafeArea?,
+    inferredX: Double?,
+    inferredY: Double?
+  ) -> ThemePreviewFocus {
+    let resolvedSafeArea = resolved(using: inferredSafeArea)
+    var x = automaticFocus ? (inferredX ?? 0.5) : manualX
+    let y = automaticFocus ? (inferredY ?? 0.5) : manualY
+    if resolvedSafeArea == .left { x = 1 }
+    if resolvedSafeArea == .right { x = 0 }
+    return ThemePreviewFocus(
+      x: min(1, max(0, x)),
+      y: min(1, max(0, y))
+    )
+  }
+}
+
+enum ThemeContentPreviewPlacement: String, CaseIterable {
+  case automatic
+  case leading
+  case trailing
+  case center
+  case unreserved
+}
+
+struct ThemePreviewFocus: Equatable {
+  let x: Double
+  let y: Double
 }
 
 enum ThemeTaskMode: String, CaseIterable, Identifiable, Codable {
@@ -70,12 +138,64 @@ enum ThemeTaskMode: String, CaseIterable, Identifiable, Codable {
 
   var title: String {
     switch self {
-    case .auto: return "自动"
-    case .ambient: return "柔和背景"
+    case .auto: return "自动推荐"
+    case .ambient: return "柔和铺满"
     case .banner: return "顶部横幅"
-    case .off: return "不显示"
+    case .off: return "隐藏图片"
     }
   }
+
+  func resolved(forAspectRatio aspectRatio: Double) -> ThemeTaskMode {
+    guard self == .auto else { return self }
+    return aspectRatio >= 2.25 ? .banner : .ambient
+  }
+
+  func previewStyle(forAspectRatio aspectRatio: Double) -> ThemeTaskPreviewStyle {
+    switch resolved(forAspectRatio: aspectRatio) {
+    case .off:
+      return .hidden
+    case .ambient:
+      return aspectRatio >= 1.75 ? .windowBackground : .taskBackground
+    case .banner:
+      if aspectRatio >= 1.75 { return .windowBackground }
+      return aspectRatio >= 1.45 ? .taskBackground : .topBanner
+    case .auto:
+      return .taskBackground
+    }
+  }
+
+  func detail(forAspectRatio aspectRatio: Double) -> String {
+    switch self {
+    case .auto:
+      return previewStyle(forAspectRatio: aspectRatio) == .windowBackground
+        ? "自动推荐：当前图片较宽，将作为整窗柔和背景。"
+        : "自动推荐：当前图片将在任务区柔和铺满。"
+    case .ambient:
+      return previewStyle(forAspectRatio: aspectRatio) == .windowBackground
+        ? "当前图片较宽，将作为整窗柔和背景。"
+        : "图片铺满任务区并降低存在感，适合大多数图片。"
+    case .banner:
+      switch previewStyle(forAspectRatio: aspectRatio) {
+      case .topBanner:
+        return "图片集中显示在任务页顶部，让正文区域更清晰。"
+      case .taskBackground:
+        return "当前图片较宽，选择横幅后会铺满任务区。"
+      case .windowBackground:
+        return "当前图片较宽，选择横幅后会铺满整个窗口。"
+      case .hidden:
+        return "任务页不显示图片。"
+      }
+    case .off:
+      return "任务页只保留主题配色；首页仍会显示图片。"
+    }
+  }
+}
+
+enum ThemeTaskPreviewStyle: String, CaseIterable {
+  case taskBackground
+  case topBanner
+  case windowBackground
+  case hidden
 }
 
 struct ThemeArtMetadata: Codable, Hashable {
