@@ -173,6 +173,27 @@ final class CommandRunner: @unchecked Sendable {
 }
 
 final class EngineController {
+  static let requiredExecutableScripts = [
+    "start-dream-skin-macos.sh",
+    "switch-theme-macos.sh",
+    "pause-dream-skin-macos.sh",
+    "restore-dream-skin-macos.sh",
+    "doctor-macos.sh",
+    "load-image-theme-macos.sh",
+  ]
+  static let requiredComponentFiles = [
+    "VERSION",
+    "scripts/common-macos.sh",
+    "scripts/image-metadata.mjs",
+    "scripts/injector.mjs",
+    "scripts/stage-theme.mjs",
+    "scripts/theme-config.mjs",
+    "scripts/write-theme.mjs",
+    "assets/theme.json",
+    "assets/renderer-inject.js",
+    "assets/dream-skin.css",
+  ]
+
   let bundledEngineURL: URL
   let installedEngineURL: URL
   let stateRootURL: URL
@@ -206,26 +227,17 @@ final class EngineController {
   }
 
   var isInstalled: Bool {
-    let executableScripts = [
-      "start-dream-skin-macos.sh",
-      "switch-theme-macos.sh",
-      "pause-dream-skin-macos.sh",
-      "restore-dream-skin-macos.sh",
-      "doctor-macos.sh",
-      "load-image-theme-macos.sh",
-    ]
-    let requiredFiles = [
-      "VERSION",
-      "scripts/common-macos.sh",
-      "scripts/injector.mjs",
-      "assets/theme.json",
-      "assets/renderer-inject.js",
-      "assets/dream-skin.css",
-    ]
-    return executableScripts.allSatisfy {
-      fileManager.isExecutableFile(atPath: installedEngineURL.appendingPathComponent("scripts/\($0)").path)
-    } && requiredFiles.allSatisfy {
-      fileManager.fileExists(atPath: installedEngineURL.appendingPathComponent($0).path)
+    Self.isCompleteComponentInstallation(at: installedEngineURL, fileManager: fileManager)
+  }
+
+  static func isCompleteComponentInstallation(
+    at root: URL,
+    fileManager: FileManager = .default
+  ) -> Bool {
+    requiredExecutableScripts.allSatisfy {
+      fileManager.isExecutableFile(atPath: root.appendingPathComponent("scripts/\($0)").path)
+    } && requiredComponentFiles.allSatisfy {
+      fileManager.fileExists(atPath: root.appendingPathComponent($0).path)
     }
   }
 

@@ -9,7 +9,7 @@ const here = path.dirname(scriptPath);
 const root = path.resolve(here, "..");
 // Legacy compatibility: Paletide retains the dream-skin asset filenames and
 // DOM cleanup namespace so an upgraded runtime can remove older live payloads.
-const SKIN_VERSION = "1.5.1";
+const SKIN_VERSION = "1.5.2";
 const MAX_ART_BYTES = 16 * 1024 * 1024;
 const STRONG_THEME_AUDIT_MS = 30000;
 const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "[::1]", "::1"]);

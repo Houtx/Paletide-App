@@ -272,16 +272,82 @@ struct ThemeImportOptions {
   let focusY: Double?
 }
 
+enum ComponentSetupState: Equatable {
+  case ready
+  case install
+  case repair
+  case update
+
+  init(isInstalled: Bool, needsSetup: Bool, installedVersion: String) {
+    guard needsSetup else {
+      self = .ready
+      return
+    }
+    if isInstalled {
+      self = .update
+    } else if installedVersion.isEmpty {
+      self = .install
+    } else {
+      self = .repair
+    }
+  }
+
+  var blocksThemeApplication: Bool { self != .ready }
+
+  var actionTitle: String {
+    switch self {
+    case .ready: return "重新安装组件"
+    case .install: return "安装组件"
+    case .repair: return "修复组件"
+    case .update: return "更新组件"
+    }
+  }
+
+  var promptTitle: String {
+    switch self {
+    case .ready: return "主题组件已就绪"
+    case .install: return "请先安装主题组件"
+    case .repair: return "请先修复主题组件"
+    case .update: return "请先更新主题组件"
+    }
+  }
+
+  var promptMessage: String {
+    switch self {
+    case .ready:
+      return "现在可以应用主题。"
+    case .install:
+      return "Paletide 需要先安装本地主题组件。安装完成后，请再次执行刚才的操作。"
+    case .repair:
+      return "本地主题组件不完整。修复完成后，请再次执行刚才的操作。"
+    case .update:
+      return "当前主题组件版本较旧。更新完成后，请再次执行刚才的操作。"
+    }
+  }
+}
+
 struct UserNotice: Identifiable {
   enum Kind {
     case information
     case error
   }
 
+  enum Action: Equatable {
+    case installComponents
+  }
+
   let id = UUID()
   let kind: Kind
   let title: String
   let message: String
+  let action: Action?
+
+  init(kind: Kind, title: String, message: String, action: Action? = nil) {
+    self.kind = kind
+    self.title = title
+    self.message = message
+    self.action = action
+  }
 }
 
 struct CommandOutput {

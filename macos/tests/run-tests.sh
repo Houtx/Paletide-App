@@ -880,7 +880,7 @@ CRLF_BACKUP="$TMP/config-crlf-backup.json"
 "$NODE" "$ROOT/scripts/theme-config.mjs" restore "$CRLF_CONFIG" "$CRLF_BACKUP" >/dev/null
 /usr/bin/cmp -s "$CRLF_CONFIG" "$TMP/original-crlf.toml"
 
-/usr/bin/env -u HOME /bin/bash -c '. "$1/scripts/common-macos.sh"; [ -n "$HOME" ] && [ "$SKIN_VERSION" = "1.5.1" ]' _ "$ROOT"
+/usr/bin/env -u HOME /bin/bash -c '. "$1/scripts/common-macos.sh"; [ -n "$HOME" ] && [ "$SKIN_VERSION" = "1.5.2" ]' _ "$ROOT"
 
 # Cancellation and timeout must stop the entire shell command tree without
 # blocking the SwiftUI main actor.
@@ -914,6 +914,24 @@ PREVIEW_ANALYSIS_TEST="$TMP/theme-preview-analysis-test"
   "$ROOT/tests/theme-preview-analysis.test.swift" \
   -o "$PREVIEW_ANALYSIS_TEST"
 "$PREVIEW_ANALYSIS_TEST"
+
+SETUP_GATE_TEST="$TMP/component-setup-gate-test"
+/usr/bin/xcrun swiftc \
+  -swift-version 5 \
+  -parse-as-library \
+  "$ROOT/app/Sources/Models.swift" \
+  "$ROOT/app/Sources/EngineController.swift" \
+  "$ROOT/tests/component-setup-gate.test.swift" \
+  -o "$SETUP_GATE_TEST"
+"$SETUP_GATE_TEST"
+
+[ "$(/usr/bin/grep -F -c 'guard requireComponentsReady() else { return }' \
+  "$ROOT/app/Sources/AppModel.swift")" -eq 3 ]
+if /usr/bin/grep -F -q 'if engine.needsInstallOrUpdate { try await prepareEngine() }' \
+  "$ROOT/app/Sources/AppModel.swift"; then
+  printf 'Theme actions still install or update components implicitly.\n' >&2
+  exit 1
+fi
 
 # The customer app must be a signed universal bundle whose embedded engine is
 # complete but does not recursively contain development app sources.

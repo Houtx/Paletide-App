@@ -1,4 +1,4 @@
-Paletide 1.5.1 for macOS
+Paletide 1.5.2 for macOS
 
 1. 将「Paletide.app」拖入「应用程序」。
 2. 打开应用，首次使用点击「安装组件」。

@@ -28,7 +28,14 @@ final class AppModel: ObservableObject {
     Task { [weak self] in await self?.monitor() }
   }
 
-  var needsSetup: Bool { engine.needsInstallOrUpdate }
+  var componentSetupState: ComponentSetupState {
+    ComponentSetupState(
+      isInstalled: engine.isInstalled,
+      needsSetup: engine.needsInstallOrUpdate,
+      installedVersion: engine.installedVersion
+    )
+  }
+  var needsSetup: Bool { componentSetupState.blocksThemeApplication }
   var isCodexInstalled: Bool { engine.codexApplicationURL != nil }
   var isCodexReady: Bool { isCodexInstalled && engine.codexConfigExists }
 
@@ -36,10 +43,7 @@ final class AppModel: ObservableObject {
     themes.first { $0.libraryID == selectedThemeID }
   }
 
-  var setupButtonTitle: String {
-    if engine.isInstalled { return engine.needsInstallOrUpdate ? "更新组件" : "重新安装组件" }
-    return engine.installedVersion.isEmpty ? "安装组件" : "修复组件"
-  }
+  var setupButtonTitle: String { componentSetupState.actionTitle }
 
   var openCodexButtonTitle: String {
     engine.codexApplicationURL?.deletingPathExtension().lastPathComponent == "ChatGPT"
@@ -74,25 +78,25 @@ final class AppModel: ObservableObject {
   }
 
   func installComponents() async {
-    guard beginOperation(engine.isInstalled ? "正在更新组件…" : "正在安装组件…") else { return }
+    let actionTitle = setupButtonTitle
+    guard beginOperation("正在\(actionTitle)…") else { return }
     defer { endOperation() }
     do {
       try await prepareEngine()
       try requireNotCancelled()
       await refresh()
       try requireNotCancelled()
-      showToast(engine.isInstalled ? "组件已就绪" : "安装完成")
+      showToast(actionTitle == "安装组件" ? "安装完成" : "组件已就绪")
     } catch {
-      present(error, operation: "安装组件")
+      present(error, operation: actionTitle)
     }
   }
 
   func applyTheme(_ theme: ThemeItem) async {
+    guard requireComponentsReady() else { return }
     guard beginOperation("正在应用「\(theme.name)」…") else { return }
     defer { endOperation() }
     do {
-      if engine.needsInstallOrUpdate { try await prepareEngine() }
-      try requireNotCancelled()
       let currentStatus = await engine.status(deep: true)
       try requireNotCancelled()
       try await prepareRestartWhenNeeded(for: currentStatus)
@@ -109,11 +113,10 @@ final class AppModel: ObservableObject {
   }
 
   func startSkin() async {
+    guard requireComponentsReady() else { return }
     guard beginOperation("正在启用主题…") else { return }
     defer { endOperation() }
     do {
-      if engine.needsInstallOrUpdate { try await prepareEngine() }
-      try requireNotCancelled()
       let currentStatus = await engine.status(deep: true)
       try requireNotCancelled()
       try await prepareRestartWhenNeeded(for: currentStatus)
@@ -211,11 +214,10 @@ final class AppModel: ObservableObject {
       notice = UserNotice(kind: .error, title: "需要主题名称", message: "请输入一个主题名称。")
       return
     }
+    guard requireComponentsReady() else { return }
     guard beginOperation("正在生成主题…") else { return }
     defer { endOperation() }
     do {
-      if engine.needsInstallOrUpdate { try await prepareEngine() }
-      try requireNotCancelled()
       let currentStatus = await engine.status(deep: true)
       try requireNotCancelled()
       try await prepareRestartWhenNeeded(for: currentStatus)
@@ -383,6 +385,38 @@ final class AppModel: ObservableObject {
     guard !cancellationRequested else { throw AppPreparationError.cancelled }
     try await engine.install()
     try requireNotCancelled()
+  }
+
+  private func requireComponentsReady() -> Bool {
+    if !isCodexInstalled {
+      showMainWindow()
+      notice = UserNotice(
+        kind: .information,
+        title: "请先安装官方 Codex",
+        message: "Paletide 需要官方 Codex 桌面端。安装并完成首次设置后，再安装主题组件。"
+      )
+      return false
+    }
+    if !engine.codexConfigExists {
+      showMainWindow()
+      notice = UserNotice(
+        kind: .information,
+        title: "请先完成 Codex 初始设置",
+        message: "请打开 Codex 一次并完成初始设置，然后返回 Paletide 安装主题组件。"
+      )
+      return false
+    }
+
+    let setup = componentSetupState
+    guard setup.blocksThemeApplication else { return true }
+    showMainWindow()
+    notice = UserNotice(
+      kind: .information,
+      title: setup.promptTitle,
+      message: setup.promptMessage,
+      action: .installComponents
+    )
+    return false
   }
 
   private func imageDimensions(at url: URL) -> (width: Int, height: Int)? {

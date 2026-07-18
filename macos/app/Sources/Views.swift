@@ -49,11 +49,7 @@ struct RootView: View {
       }
     }
     .alert(item: $model.notice) { notice in
-      Alert(
-        title: Text(notice.title),
-        message: Text(notice.message),
-        dismissButton: .default(Text("好"))
-      )
+      alert(for: notice)
     }
     .sheet(item: $model.pendingImport) { selection in
       ImportThemeSheet(selection: selection)
@@ -75,6 +71,24 @@ struct RootView: View {
       }
     }
     .animation(.easeOut(duration: 0.18), value: model.toast)
+  }
+
+  private func alert(for notice: UserNotice) -> Alert {
+    if notice.action == .installComponents {
+      return Alert(
+        title: Text(notice.title),
+        message: Text(notice.message),
+        primaryButton: .default(Text(model.setupButtonTitle)) {
+          Task { await model.installComponents() }
+        },
+        secondaryButton: .cancel(Text("稍后"))
+      )
+    }
+    return Alert(
+      title: Text(notice.title),
+      message: Text(notice.message),
+      dismissButton: .default(Text("好"))
+    )
   }
 }
 
