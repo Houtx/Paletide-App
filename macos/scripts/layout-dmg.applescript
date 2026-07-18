@@ -4,6 +4,12 @@ on run argv
 
   with timeout of 30 seconds
     tell application "Finder"
+      repeat 40 times
+        if exists disk volumeName then exit repeat
+        delay 0.25
+      end repeat
+      if not (exists disk volumeName) then error "Finder did not register the mounted volume."
+
       tell disk volumeName
         open
         set installerWindow to container window

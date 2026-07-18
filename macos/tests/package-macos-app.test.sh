@@ -8,6 +8,7 @@ APP="$TMP/Paletide.app"
 ZIP="$TMP/Paletide.zip"
 DMG="$TMP/Paletide.dmg"
 DMG_MOUNT="$TMP/dmg-mount"
+TEST_VOLUME_NAME="Paletide Test $$"
 DMG_ATTACHED="false"
 LAYOUT_LOCK="/tmp/com.feiaway.paletide-dmg-layout.lock"
 TEST_LOCK_HELD="false"
@@ -93,7 +94,7 @@ PRESERVED_DMG="$TMP/preserved-on-failure.dmg"
 /usr/bin/printf 'known-good-existing-image\n' > "$PRESERVED_DMG"
 /usr/bin/shlock -f "$LAYOUT_LOCK" -p "$$" || fail 'could not acquire the test layout lock'
 TEST_LOCK_HELD="true"
-if "$ROOT/scripts/package-macos-app.sh" "$APP" "$PRESERVED_DMG" \
+if "$ROOT/scripts/package-macos-app.sh" "$APP" "$PRESERVED_DMG" "$TEST_VOLUME_NAME" \
   > "$TMP/locked-build.out" 2>&1; then
   fail 'DMG packaging unexpectedly ignored the active layout lock'
 fi
@@ -104,7 +105,7 @@ fi
 /bin/rm -f "$LAYOUT_LOCK"
 TEST_LOCK_HELD="false"
 
-"$ROOT/scripts/package-macos-app.sh" "$APP" "$DMG" >/dev/null
+"$ROOT/scripts/package-macos-app.sh" "$APP" "$DMG" "$TEST_VOLUME_NAME" >/dev/null
 /usr/bin/hdiutil verify -quiet "$DMG"
 /usr/bin/hdiutil imageinfo "$DMG" > "$TMP/dmg-imageinfo.txt"
 /usr/bin/grep -F -q 'Format: UDZO' "$TMP/dmg-imageinfo.txt" || \
@@ -140,8 +141,8 @@ EXPECTED_INFO="$(
 
 DISK_INFO="$TMP/disk-info.plist"
 /usr/sbin/diskutil info -plist "$DMG_MOUNT" > "$DISK_INFO"
-[ "$(/usr/bin/plutil -extract VolumeName raw -o - "$DISK_INFO")" = "Paletide Installer" ] || \
-  fail 'DMG volume name is not Paletide Installer'
+[ "$(/usr/bin/plutil -extract VolumeName raw -o - "$DISK_INFO")" = "$TEST_VOLUME_NAME" ] || \
+  fail 'DMG volume name does not match the isolated test volume'
 
 /usr/bin/hdiutil detach "$DMG_MOUNT" -quiet
 DMG_ATTACHED="false"

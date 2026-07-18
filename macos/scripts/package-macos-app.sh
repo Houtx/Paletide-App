@@ -46,7 +46,7 @@ cleanup() {
 trap cleanup EXIT
 
 [ -d "$APP/Contents" ] || { printf 'App bundle not found: %s\n' "$APP" >&2; exit 1; }
-[ -n "$OUTPUT" ] || { printf 'Usage: package-macos-app.sh <app> <output.zip|output.dmg>\n' >&2; exit 1; }
+[ -n "$OUTPUT" ] || { printf 'Usage: package-macos-app.sh <app> <output.zip|output.dmg> [volume-name]\n' >&2; exit 1; }
 
 /bin/mkdir -p "$STAGE" "$(/usr/bin/dirname "$OUTPUT")"
 /usr/bin/ditto "$APP" "$STAGE/Paletide.app"
@@ -64,7 +64,14 @@ case "$OUTPUT" in
     BACKGROUND_DIR="$STAGE/.background"
     BACKGROUND="$ROOT/assets/dmg-background.png"
     LAYOUT_SCRIPT="$ROOT/scripts/layout-dmg.applescript"
-    VOLUME_NAME="Paletide Installer"
+    VOLUME_NAME="${3:-Paletide Installer}"
+    case "$VOLUME_NAME" in
+      ""|*/*|*:*) printf 'Invalid DMG volume name: %s\n' "$VOLUME_NAME" >&2; exit 1 ;;
+    esac
+    [ "${#VOLUME_NAME}" -le 27 ] || {
+      printf 'DMG volume name must not exceed 27 characters: %s\n' "$VOLUME_NAME" >&2
+      exit 1
+    }
     MOUNT_POINT="/Volumes/$VOLUME_NAME"
     WRITABLE_DMG="$TMP/Paletide-writable.dmg"
     PARTIAL="$OUTPUT.partial.$$.dmg"
