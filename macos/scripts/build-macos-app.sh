@@ -66,6 +66,8 @@ done
   "$RESOURCES/engine/scripts/build-release.sh" \
   "$RESOURCES/engine/scripts/package-macos-app.sh" \
   "$RESOURCES/engine/scripts/prepare-standalone-docs.sh" \
+  "$RESOURCES/engine/scripts/generate-dmg-background.swift" \
+  "$RESOURCES/engine/scripts/layout-dmg.applescript" \
   "$RESOURCES/engine/scripts/install-menubar-macos.sh" \
   "$RESOURCES/engine/scripts/apply-from-menubar-macos.sh" \
   "$RESOURCES/engine/scripts/verify-assets.mjs"

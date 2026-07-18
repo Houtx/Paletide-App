@@ -21,6 +21,14 @@
 - Prompt exclusions: no people, faces, names, characters, text, logos, trademarks, devices, UI, bokeh, or watermark.
 - Local derivation: normalized to a 2560 x 1440 JPEG for the theme; the fallback banner is a center crop derived from the same source.
 
+## DMG install background
+
+- Generated locally by `scripts/generate-dmg-background.swift` using AppKit text and geometry primitives only.
+- Shipping asset: `assets/dmg-background.png`, SHA-256 `8e37399981a449623771302c2a768abc15cd3a1358c2eef7401679f184b5f98f`.
+- Design intent: a fixed Retina Finder background with an explicit left-to-right install arrow, concise Chinese guidance, and the Paletide coral/teal accents.
+- Source inputs: no images, fonts, templates, downloaded artwork, or third-party brand assets. The generator uses the macOS system font at build time.
+- Reproducibility: the generator source ships with the asset; tests type-check it and verify the output dimensions, while `ASSET_MANIFEST.json` pins the reviewed shipping PNG by SHA-256.
+
 ## Procedural themes
 
 The following backgrounds are deterministic mathematical renders created by `presets/generate-presets.mjs` using only project-authored color and geometry specifications, Node.js buffers, zlib, and the macOS JPEG encoder. They contain no photographs, people, logos, or third-party inputs. Re-running the generator produces byte-identical images.

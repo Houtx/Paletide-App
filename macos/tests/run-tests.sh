@@ -71,6 +71,7 @@ fi
 
 "$NODE" "$ROOT/scripts/injector.mjs" --check-payload >/dev/null
 "$NODE" "$ROOT/scripts/verify-assets.mjs" "$ROOT"
+"$ROOT/tests/package-macos-app.test.sh"
 "$NODE" "$ROOT/tests/image-metadata.test.mjs"
 "$NODE" "$ROOT/tests/injector-bootstrap.test.mjs"
 "$NODE" "$ROOT/tests/renderer-inject.test.mjs"
@@ -912,6 +913,8 @@ TEST_APP="$TMP/Paletide.app"
 [ -f "$TEST_APP/Contents/Resources/engine/THIRD_PARTY_NOTICES.md" ]
 [ ! -e "$TEST_APP/Contents/Resources/engine/app" ]
 [ ! -e "$TEST_APP/Contents/Resources/engine/scripts/build-release.sh" ]
+[ ! -e "$TEST_APP/Contents/Resources/engine/scripts/generate-dmg-background.swift" ]
+[ ! -e "$TEST_APP/Contents/Resources/engine/scripts/layout-dmg.applescript" ]
 [ ! -e "$TEST_APP/Contents/Resources/engine/scripts/verify-assets.mjs" ]
 "$NODE" -e '
   const fs = require("node:fs");
