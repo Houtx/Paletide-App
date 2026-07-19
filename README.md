@@ -17,6 +17,19 @@
   非 OpenAI 官方产品。不修改 <code>.app</code> / <code>app.asar</code> / WindowsApps。
 </p>
 
+<p align="center">
+  <a href="https://github.com/Houtx/Paletide-App"><code>Houtx/Paletide-App</code></a>
+</p>
+
+## 获取源码
+
+本项目的 GitHub 仓库为 [`Houtx/Paletide-App`](https://github.com/Houtx/Paletide-App)，当前保持为私有仓库。克隆前需要先登录已获授权的 GitHub 账号：
+
+```bash
+git clone https://github.com/Houtx/Paletide-App.git
+cd Paletide-App
+```
+
 ## 内置主题
 
 正式 macOS 包内置 6 套无人像、无现成角色形象、无第三方商标的三图主题：**云窝小獭、轨道星港、环潮远境、雾杉晨谷、深海流萤、纸境工坊**，分别覆盖可爱动物、科技飞船、行星、风景、深海和纸艺类别。六个既有 `preset-*` 内部 ID 仅为旧版本原位升级保留，不代表当前主题名。

@@ -17,6 +17,19 @@
   Unofficial. Does not modify <code>.app</code> / <code>app.asar</code> / WindowsApps.
 </p>
 
+<p align="center">
+  <a href="https://github.com/Houtx/Paletide-App"><code>Houtx/Paletide-App</code></a>
+</p>
+
+## Get the source
+
+The GitHub repository is [`Houtx/Paletide-App`](https://github.com/Houtx/Paletide-App) and is currently private. Sign in with an authorized GitHub account before cloning it:
+
+```bash
+git clone https://github.com/Houtx/Paletide-App.git
+cd Paletide-App
+```
+
 ## Bundled themes
 
 The macOS release includes six three-image themes with no identifiable people,

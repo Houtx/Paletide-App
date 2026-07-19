@@ -1,6 +1,6 @@
 # 宣传文案
 
-仓库：https://github.com/Houtx/Paletide
+仓库：https://github.com/Houtx/Paletide-App
 
 ## 短版
 
@@ -11,7 +11,7 @@ Paletide 是一款适用于 Codex / ChatGPT macOS 桌面端的非官方可视化
 内置 6 套原创三图主题，覆盖可爱动物、科技飞船、行星、风景、深海和纸艺风格。
 
 项目地址：
-https://github.com/Houtx/Paletide
+https://github.com/Houtx/Paletide-App
 
 ## 中版
 
@@ -29,7 +29,7 @@ Paletide 把 Codex / ChatGPT 桌面端的主题安装、切换和恢复做成了
 应用保留 Codex 原生侧栏、卡片、项目选择和输入框的正常交互。内置发行素材采用原创抽象视觉，不包含公众人物、受保护角色或第三方品牌元素。
 
 项目地址：
-https://github.com/Houtx/Paletide
+https://github.com/Houtx/Paletide-App
 
 ## 商店简介
 
