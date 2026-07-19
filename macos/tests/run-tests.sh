@@ -1227,7 +1227,7 @@ TEST_APP="$TMP/Paletide.app"
 [ ! -e "$TEST_APP/Contents/Resources/engine/scripts/generate-dmg-background.swift" ]
 [ ! -e "$TEST_APP/Contents/Resources/engine/scripts/layout-dmg.applescript" ]
 [ ! -e "$TEST_APP/Contents/Resources/engine/scripts/verify-assets.mjs" ]
-"$NODE" "$ROOT/tests/packaged-assets.test.mjs" \
+"$NODE" "$ROOT/tests/packaged-assets-check.mjs" \
   "$TEST_APP/Contents/Resources/engine"
 
 "$ROOT/scripts/doctor-macos.sh" >/dev/null

@@ -103,7 +103,7 @@ done
 /usr/bin/ditto -x -k "$ZIP" "$TMP/zip"
 ZIP_ROOT="$TMP/zip/Paletide"
 [ -d "$ZIP_ROOT/Paletide.app/Contents" ] || fail 'ZIP app bundle is missing'
-"$NODE" "$ROOT/tests/packaged-assets.test.mjs" \
+"$NODE" "$ROOT/tests/packaged-assets-check.mjs" \
   "$ZIP_ROOT/Paletide.app/Contents/Resources/engine" >/dev/null
 EXPECTED_ZIP="$(
   /usr/bin/printf '%s\n' \
@@ -170,7 +170,7 @@ EXPECTED_INFO="$(
 )"
 [ "$(visible_items "$DMG_MOUNT/使用说明与许可")" = "$EXPECTED_INFO" ] || \
   fail 'DMG info folder is incomplete'
-"$NODE" "$ROOT/tests/packaged-assets.test.mjs" \
+"$NODE" "$ROOT/tests/packaged-assets-check.mjs" \
   "$DMG_MOUNT/Paletide.app/Contents/Resources/engine" \
   "$DMG_MOUNT/使用说明与许可" >/dev/null
 

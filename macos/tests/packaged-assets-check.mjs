@@ -12,7 +12,7 @@ const roles = {
   taskBackground: { width: 1920, height: 1200 },
 };
 
-assert.ok(process.argv[2], "Usage: packaged-assets.test.mjs <engine-root> [audit-root]");
+assert.ok(process.argv[2], "Usage: packaged-assets-check.mjs <engine-root> [audit-root]");
 
 async function regularFile(root, relative, label) {
   const absolute = path.resolve(root, ...relative.split("/"));
