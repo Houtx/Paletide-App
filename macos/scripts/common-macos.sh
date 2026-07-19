@@ -12,10 +12,15 @@ fi
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 PROJECT_ROOT="$(cd "$SCRIPT_DIR/.." && pwd -P)"
 INJECTOR="$SCRIPT_DIR/injector.mjs"
+LICENSE_CHECKER="$SCRIPT_DIR/license-check.mjs"
 # Legacy compatibility paths are intentionally stable so Paletide upgrades keep
 # saved themes and can safely identify watchers launched by pre-1.5 versions.
 INSTALL_ROOT="$HOME/.codex/codex-dream-skin-studio"
 STATE_ROOT="$HOME/Library/Application Support/CodexDreamSkinStudio"
+LICENSE_ROOT="$HOME/Library/Application Support/Paletide"
+LICENSE_LEASE_PATH="$LICENSE_ROOT/license-lease.json"
+LICENSE_FALLBACK_ID_PATH="$LICENSE_ROOT/installation-id"
+LICENSE_PUBLIC_KEY="$PROJECT_ROOT/assets/license-public-key.pem"
 STATE_PATH="$STATE_ROOT/state.json"
 THEME_BACKUP_PATH="$STATE_ROOT/theme-backup.json"
 THEME_DIR="$STATE_ROOT/theme"
@@ -30,7 +35,8 @@ INJECTOR_JOB_LABEL="${INJECTOR_JOB_LABEL:-com.feiaway.paletide.injector}"
 LEGACY_CODEX_APP_JOB_LABEL="com.openai.codex-dream-skin-studio.app"
 LEGACY_INJECTOR_JOB_LABEL="com.openai.codex-dream-skin-studio.injector"
 EXPECTED_CODEX_TEAM_ID="${CODEX_EXPECTED_TEAM_ID:-2DC432GLL2}"
-SKIN_VERSION="1.6.5"
+SKIN_VERSION="1.7.1"
+MACOS_RUNTIME_VERIFIED="false"
 
 fail() {
   local message="$*"
@@ -63,6 +69,15 @@ APPLESCRIPT
 ensure_state_root() {
   /bin/mkdir -p "$STATE_ROOT"
   /bin/chmod 700 "$STATE_ROOT"
+}
+
+require_valid_license() {
+  if [ "$MACOS_RUNTIME_VERIFIED" != "true" ]; then
+    discover_codex_app
+    require_macos_runtime
+  fi
+  "$RUNTIME_NODE" "$LICENSE_CHECKER" >/dev/null 2>&1 \
+    || fail "授权无效、已过期或需要联网刷新，请打开 Paletide 完成授权后重试。"
 }
 
 # Seed bundled preset packs into the user's themes/ library so a fresh install
@@ -175,6 +190,7 @@ require_macos_runtime() {
   [ "$node_major" -ge 20 ] || fail "Codex bundled Node.js $NODE_VERSION is too old; version 20 or newer is required."
 
   NODE="$RUNTIME_NODE"
+  MACOS_RUNTIME_VERIFIED="true"
   export NODE RUNTIME_NODE NODE_VERSION CODEX_TEAM_ID NODE_TEAM_ID
 }
 

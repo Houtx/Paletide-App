@@ -1,5 +1,9 @@
 # Repository Guidelines
 
+## AI Project Orientation
+
+Before substantial work, read [`HANDOFF.md`](./HANDOFF.md) for the architecture, Git evolution, compatibility contracts, and current worktree snapshot. Treat it as orientation rather than a substitute for checking `git status` and the current code.
+
 ## Project Structure & Module Organization
 
 - `macos/` is the primary product: shell launchers, `scripts/` runtime logic, `assets/` CSS/injection payloads, `menubar/` SwiftBar integration, and `tests/` checks.

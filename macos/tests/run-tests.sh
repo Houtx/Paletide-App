@@ -77,6 +77,8 @@ fi
 "$NODE" "$ROOT/tests/injector-bootstrap.test.mjs"
 "$NODE" "$ROOT/tests/renderer-inject.test.mjs"
 "$NODE" "$ROOT/tests/theme-stage.test.mjs"
+"$NODE" "$ROOT/tests/license-lease.test.mjs"
+"$NODE" "$ROOT/tests/license-check.test.mjs"
 
 # Every bundled preset must be a valid, injectable theme pack with a preset-* id.
 for preset in "$ROOT"/presets/preset-*/; do
@@ -89,6 +91,7 @@ for preset in "$ROOT"/presets/preset-*/; do
 done
 
 TMP="$(/usr/bin/mktemp -d /tmp/codex-dream-skin-tests.XXXXXX)"
+LICENSE_TEST_ROOT="$TMP/license-test-engine"
 TEST_INJECTOR_JOB_LABEL="com.openai.codex-dream-skin-studio.tests.$$"
 DUMMY_PID=""
 STATUS_PID=""
@@ -109,6 +112,50 @@ cleanup_tests() {
   /bin/rm -rf "$TMP"
 }
 trap cleanup_tests EXIT
+
+/bin/mkdir -p "$LICENSE_TEST_ROOT"
+/usr/bin/ditto "$ROOT/scripts" "$LICENSE_TEST_ROOT/scripts"
+/usr/bin/ditto "$ROOT/assets" "$LICENSE_TEST_ROOT/assets"
+/usr/bin/ditto "$ROOT/presets" "$LICENSE_TEST_ROOT/presets"
+/bin/cp "$ROOT/VERSION" "$LICENSE_TEST_ROOT/VERSION"
+/usr/bin/printf 'process.exit(0);\n' > "$LICENSE_TEST_ROOT/scripts/license-check.mjs"
+
+# Recovery and diagnostics must remain usable even if every license module is
+# missing from an otherwise intact bundled engine.
+RECOVERY_ENGINE="$TMP/recovery-engine"
+/bin/mkdir -p "$RECOVERY_ENGINE/scripts"
+/usr/bin/ditto "$ROOT/assets" "$RECOVERY_ENGINE/assets"
+/bin/cp \
+  "$ROOT/scripts/injector.mjs" \
+  "$ROOT/scripts/image-metadata.mjs" \
+  "$RECOVERY_ENGINE/scripts/"
+"$NODE" "$RECOVERY_ENGINE/scripts/injector.mjs" --check-payload \
+  --theme-dir "$ROOT/presets/preset-midnight-aurora" >/dev/null
+
+# The production checker has no environment-controlled bypass. Existing shell
+# behavior tests run an isolated engine copy whose checker is replaced inside
+# the temporary fixture; a normal unlicensed home must still be rejected.
+if /usr/bin/env HOME="$TMP/unlicensed-home" \
+  "$NODE" "$ROOT/scripts/license-check.mjs" >/dev/null 2>&1; then
+  printf 'license-check unexpectedly accepted an unlicensed home.\n' >&2
+  exit 1
+fi
+if /usr/bin/grep -F -q 'ensure_node_runtime' \
+  <(/usr/bin/sed -n '/^require_valid_license()/,/^}/p' "$ROOT/scripts/common-macos.sh"); then
+  printf 'license gate still trusts the generic Node runtime resolver.\n' >&2
+  exit 1
+fi
+for gated_script in \
+  install-dream-skin-macos.sh start-dream-skin-macos.sh \
+  switch-theme-macos.sh load-image-theme-macos.sh customize-theme-macos.sh; do
+  /usr/bin/grep -F -q 'require_valid_license' "$ROOT/scripts/$gated_script"
+done
+for recovery_script in pause-dream-skin-macos.sh restore-dream-skin-macos.sh doctor-macos.sh; do
+  if /usr/bin/grep -F -q 'require_valid_license' "$ROOT/scripts/$recovery_script"; then
+    printf 'Recovery script is incorrectly license-gated: %s\n' "$recovery_script" >&2
+    exit 1
+  fi
+done
 
 # Pre-1.5 custom themes keep their files untouched, while exact legacy brand
 # defaults are translated at runtime so reapplying one cannot revive the old
@@ -249,7 +296,7 @@ MIGRATION_HOME="$TMP/migration-home"
     "$STATE_ROOT/themes/preset-romantic-rose/task-background.jpg"
   /usr/bin/cmp -s "$THEME_DIR/theme.json" \
     "$STATE_ROOT/themes/preset-romantic-rose/theme.json"
-' _ "$ROOT"
+' _ "$LICENSE_TEST_ROOT"
 
 # Theme switches stage files and publish theme.json last, preserving a complete
 # active pack while the watcher is running.
@@ -269,7 +316,8 @@ if /usr/bin/env HOME="$SWITCH_HOME" NODE="$NODE" \
   exit 1
 fi
 /usr/bin/env HOME="$SWITCH_HOME" NODE="$NODE" \
-  "$ROOT/scripts/switch-theme-macos.sh" --id preset-switch-fixture --no-apply >/dev/null
+  "$LICENSE_TEST_ROOT/scripts/switch-theme-macos.sh" \
+  --id preset-switch-fixture --no-apply >/dev/null
 /usr/bin/cmp -s "$SWITCH_STATE/theme/background.png" \
   "$SWITCH_STATE/themes/preset-switch-fixture/background.png"
 [ ! -e "$SWITCH_STATE/theme/old.png" ]
@@ -291,7 +339,7 @@ IMPORT_STATE="$IMPORT_HOME/Library/Application Support/CodexDreamSkinStudio"
 /bin/cp "$IMPORT_STATE/theme/theme.json" "$TMP/import-active-before.json"
 /usr/bin/printf 'this is not a jpeg\n' > "$TMP/fake.jpg"
 if /usr/bin/env HOME="$IMPORT_HOME" NODE="$NODE" \
-  "$ROOT/scripts/load-image-theme-macos.sh" --file "$TMP/fake.jpg" \
+  "$LICENSE_TEST_ROOT/scripts/load-image-theme-macos.sh" --file "$TMP/fake.jpg" \
   --name '损坏图片' --no-apply >/dev/null 2>&1; then
   printf 'Image import unexpectedly accepted a fake JPEG.\n' >&2
   exit 1
@@ -305,7 +353,7 @@ fi
 # and its library directory id matches theme.json so GUI active-state tracking
 # remains stable across processes.
 /usr/bin/env HOME="$IMPORT_HOME" NODE="$NODE" \
-  "$ROOT/scripts/load-image-theme-macos.sh" \
+  "$LICENSE_TEST_ROOT/scripts/load-image-theme-macos.sh" \
   --file "$ROOT/presets/preset-romantic-rose/background.jpg" \
   --name '我的中文主题' --appearance auto --safe-area left \
   --task-mode ambient --no-apply >/dev/null
@@ -320,7 +368,8 @@ IMPORTED_CONFIG_ID="$("$NODE" -e '
 ' "$IMPORTED_DIR/theme.json")"
 [ "$IMPORTED_ID" = "$IMPORTED_CONFIG_ID" ]
 /usr/bin/env HOME="$IMPORT_HOME" NODE="$NODE" \
-  "$ROOT/scripts/switch-theme-macos.sh" --id "$IMPORTED_ID" --no-apply >/dev/null
+  "$LICENSE_TEST_ROOT/scripts/switch-theme-macos.sh" \
+  --id "$IMPORTED_ID" --no-apply >/dev/null
 ACTIVE_IMPORTED_ID="$("$NODE" -e '
   const fs = require("node:fs");
   process.stdout.write(JSON.parse(fs.readFileSync(process.argv[1], "utf8")).id);
@@ -330,21 +379,21 @@ ACTIVE_IMPORTED_ID="$("$NODE" -e '
 # Layered imports keep three independently focused images, while the root image
 # remains the home background for old-engine fallback.
 if /usr/bin/env HOME="$IMPORT_HOME" NODE="$NODE" \
-  "$ROOT/scripts/load-image-theme-macos.sh" \
+  "$LICENSE_TEST_ROOT/scripts/load-image-theme-macos.sh" \
   --file "$ROOT/assets/portal-hero.png" \
   --home-hero-zoom 1.5 --no-apply >/dev/null 2>&1; then
   printf 'Layered import unexpectedly accepted zoom without its role image.\n' >&2
   exit 1
 fi
 if /usr/bin/env HOME="$IMPORT_HOME" NODE="$NODE" \
-  "$ROOT/scripts/load-image-theme-macos.sh" \
+  "$LICENSE_TEST_ROOT/scripts/load-image-theme-macos.sh" \
   --file "$ROOT/assets/portal-hero.png" \
   --home-hero-zoom '' --no-apply >/dev/null 2>&1; then
   printf 'Layered import unexpectedly accepted an empty zoom value.\n' >&2
   exit 1
 fi
 /usr/bin/env HOME="$IMPORT_HOME" NODE="$NODE" \
-  "$ROOT/scripts/load-image-theme-macos.sh" \
+  "$LICENSE_TEST_ROOT/scripts/load-image-theme-macos.sh" \
   --home-hero-file "$ROOT/assets/portal-hero.png" \
   --home-background-file "$ROOT/presets/preset-amber-dusk/background.jpg" \
   --task-background-file "$ROOT/presets/preset-forest-mist/background.jpg" \
@@ -398,7 +447,8 @@ LAYERED_CHECK="$("$NODE" "$ROOT/scripts/injector.mjs" --check-payload --theme-di
 ' "$LAYERED_CHECK"
 LAYERED_IMPORTED_ID="$(/usr/bin/basename "$LAYERED_IMPORTED_DIR")"
 /usr/bin/env HOME="$IMPORT_HOME" NODE="$NODE" \
-  "$ROOT/scripts/switch-theme-macos.sh" --id "$LAYERED_IMPORTED_ID" --no-apply >/dev/null
+  "$LICENSE_TEST_ROOT/scripts/switch-theme-macos.sh" \
+  --id "$LAYERED_IMPORTED_ID" --no-apply >/dev/null
 for image in home-hero.jpg home-background.jpg task-background.jpg theme.json; do
   [ -s "$IMPORT_STATE/theme/$image" ]
 done
@@ -560,10 +610,11 @@ STATUS_JSON="$(/usr/bin/env HOME="$STATUS_HOME" "$ROOT/scripts/status-dream-skin
 wait "$STATUS_PID" 2>/dev/null || true
 STATUS_PID=""
 
-# The common stop path must reject a real watcher running on 19341 when the
+# The common stop path must reject a process whose command advertises 19341 when
 # saved state claims 1934, even though nodePath/injectorPath/start-time all
 # match. This exercises the signal gate directly (status has its own matcher).
-"$NODE" "$ROOT/scripts/injector.mjs" --watch --port 19341 --theme-dir "$ROOT/presets/preset-midnight-aurora" \
+"$NODE" "$STATUS_FAKE_INJECTOR" "$ROOT/scripts/injector.mjs" \
+  --watch --port 19341 --theme-dir "$ROOT/presets/preset-midnight-aurora" \
   >"$TMP/near-prefix-injector.out" 2>&1 &
 WATCH_PID="$!"
 /bin/sleep 0.2
@@ -1021,7 +1072,35 @@ CRLF_BACKUP="$TMP/config-crlf-backup.json"
 "$NODE" "$ROOT/scripts/theme-config.mjs" restore "$CRLF_CONFIG" "$CRLF_BACKUP" >/dev/null
 /usr/bin/cmp -s "$CRLF_CONFIG" "$TMP/original-crlf.toml"
 
-/usr/bin/env -u HOME /bin/bash -c '. "$1/scripts/common-macos.sh"; [ -n "$HOME" ] && [ "$SKIN_VERSION" = "1.6.5" ]' _ "$ROOT"
+/usr/bin/env -u HOME /bin/bash -c '. "$1/scripts/common-macos.sh"; [ -n "$HOME" ] && [ "$SKIN_VERSION" = "1.7.1" ]' _ "$ROOT"
+
+# The optional SwiftBar installer must never copy a few new scripts over an old
+# engine. It may target an installed engine only when the version and license
+# dependencies match the source tree exactly.
+MENUBAR_HOME="$TMP/menubar-home"
+MENUBAR_INSTALL_ROOT="$MENUBAR_HOME/.codex/codex-dream-skin-studio"
+/bin/mkdir -p "$MENUBAR_HOME" "$MENUBAR_INSTALL_ROOT/scripts"
+/usr/bin/printf '1.6.5\n' > "$MENUBAR_INSTALL_ROOT/VERSION"
+if HOME="$MENUBAR_HOME" "$ROOT/scripts/install-menubar-macos.sh" --print-engine-root \
+  > "$TMP/menubar-mismatch.out" 2>&1; then
+  printf 'Menu bar installer accepted a mismatched installed engine.\n' >&2
+  exit 1
+fi
+/usr/bin/grep -F -q 'Installed components do not match Paletide 1.7.1.' \
+  "$TMP/menubar-mismatch.out"
+for required in \
+  VERSION \
+  scripts/common-macos.sh scripts/start-dream-skin-macos.sh \
+  scripts/pause-dream-skin-macos.sh scripts/status-dream-skin-macos.sh \
+  scripts/apply-from-menubar-macos.sh scripts/switch-theme-macos.sh \
+  scripts/load-image-theme-macos.sh scripts/injector.mjs \
+  scripts/license-check.mjs scripts/license-lease.mjs \
+  assets/license-public-key.pem; do
+  /bin/mkdir -p "$MENUBAR_INSTALL_ROOT/$(/usr/bin/dirname "$required")"
+  /bin/cp "$ROOT/$required" "$MENUBAR_INSTALL_ROOT/$required"
+done
+[ "$(HOME="$MENUBAR_HOME" "$ROOT/scripts/install-menubar-macos.sh" --print-engine-root)" = \
+  "$MENUBAR_INSTALL_ROOT" ]
 
 # Cancellation and timeout must stop the entire shell command tree without
 # blocking the SwiftUI main actor.
@@ -1095,8 +1174,27 @@ THEME_LIBRARY_MERGE_TEST="$TMP/theme-library-merge-test"
   -o "$THEME_LIBRARY_MERGE_TEST"
 "$THEME_LIBRARY_MERGE_TEST"
 
+LICENSE_CONTROLLER_TEST="$TMP/license-controller-test"
+/usr/bin/xcrun swiftc \
+  -swift-version 5 \
+  -parse-as-library \
+  "$ROOT/app/Sources/LicenseController.swift" \
+  "$ROOT/tests/license-controller.test.swift" \
+  -o "$LICENSE_CONTROLLER_TEST"
+"$LICENSE_CONTROLLER_TEST"
+
 [ "$(/usr/bin/grep -F -c 'guard requireComponentsReady() else { return }' \
   "$ROOT/app/Sources/AppModel.swift")" -eq 3 ]
+[ "$(/usr/bin/grep -F -c 'guard requireLicense() else { return }' \
+  "$ROOT/app/Sources/AppModel.swift")" -eq 5 ]
+[ "$(/usr/bin/grep -F -c 'title: "在线租约至"' \
+  "$ROOT/app/Sources/Views.swift")" -eq 1 ]
+[ "$(/usr/bin/grep -F -c 'title: "断网可用至"' \
+  "$ROOT/app/Sources/Views.swift")" -eq 1 ]
+if /usr/bin/grep -F -q 'title: "当前租约至"' "$ROOT/app/Sources/Views.swift"; then
+  printf 'The authorization UI still conflates online lease and offline availability.\n' >&2
+  exit 1
+fi
 if /usr/bin/grep -F -q 'if engine.needsInstallOrUpdate { try await prepareEngine() }' \
   "$ROOT/app/Sources/AppModel.swift"; then
   printf 'Theme actions still install or update components implicitly.\n' >&2
@@ -1115,6 +1213,9 @@ TEST_APP="$TMP/Paletide.app"
 /usr/bin/codesign --verify --deep --strict "$TEST_APP"
 [ -f "$TEST_APP/Contents/Resources/AppIcon.icns" ]
 [ -x "$TEST_APP/Contents/Resources/engine/scripts/start-dream-skin-macos.sh" ]
+[ -f "$TEST_APP/Contents/Resources/engine/scripts/license-check.mjs" ]
+[ -f "$TEST_APP/Contents/Resources/engine/scripts/license-lease.mjs" ]
+[ -f "$TEST_APP/Contents/Resources/engine/assets/license-public-key.pem" ]
 [ -f "$TEST_APP/Contents/Resources/engine/ASSET_MANIFEST.json" ]
 [ -f "$TEST_APP/Contents/Resources/engine/PRIVACY.md" ]
 [ -f "$TEST_APP/Contents/Resources/engine/ASSET_LICENSES.md" ]

@@ -22,6 +22,7 @@ esac
 [ "${#THEME_ID}" -le 80 ] || fail "Theme id is too long."
 
 ensure_state_root
+require_valid_license
 THEMES_ROOT="$STATE_ROOT/themes"
 SRC="$THEMES_ROOT/$THEME_ID"
 [ -d "$SRC" ] || fail "Theme not found: $THEME_ID"

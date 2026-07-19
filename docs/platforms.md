@@ -40,6 +40,8 @@ Windows 启动、失败回滚与恢复重开均从已注册的 `OpenAI.Codex` �
 
 ## 能力矩阵
 
+当前受支持的产品只有 macOS，`macos/VERSION` 只代表 macOS 产品版本。`windows/` 是留待后续开发的实现，不跟随当前 macOS 发布，也不应阻塞 macOS 版本一致性检查；恢复 Windows 开发时再单独建立其版本与发布门禁。
+
 | 功能 | macOS | Windows |
 |------|:-----:|:-------:|
 | 安装脚本 | ✅ | ✅ |

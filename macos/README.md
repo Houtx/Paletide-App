@@ -18,6 +18,7 @@ This project injects through **local loopback CDP**. It does **not** modify the 
 - macOS
 - Official Codex Desktop installed and launched at least once (`~/.codex/config.toml` exists)
 - No global Node.js install required (uses Codex’s signed bundled Node after validation)
+- Internet access for first-time license activation and periodic license renewal
 
 ## Native app (recommended)
 
@@ -27,9 +28,27 @@ provides a native theme gallery, six bundled themes, three-image import, live
 proportional crop previews with draggable focus, status, diagnostics, pause,
 and one-click restoration without Terminal or SwiftBar.
 
-Open the DMG, drag the app to Applications, then launch it. On first use, click
+Open the DMG, drag the app to Applications, then launch it. The first activation
+must be completed online with a valid license code. After activation, click
 **安装组件**. The app confirms before any Codex restart and keeps imported
 images on the local Mac.
+
+## License activation and privacy
+
+Paletide stores the license code in the macOS Keychain. License checks send the
+license code, an anonymous installation ID, product ID, app version, and a fresh
+random nonce over HTTPS to
+`https://license.haoyunqiankun.com/v1/check`. As with a normal HTTPS connection,
+the server can see the connecting IP address. Paletide does not use this request
+to upload theme artwork or custom themes.
+
+A successful check returns a signed lease. While Paletide is running, it attempts
+an online renewal every 15 minutes. The signed cache supports up to 48 hours of
+offline use, bounded by the license's own expiration date. The authorization page
+shows the online lease expiry and offline deadline separately. Removing the
+license on this Mac clears the local Keychain entry only. It does not release the
+corresponding server-side device slot, so users replacing a Mac should ask the
+seller to release the old device.
 
 ## Script workflow (maintainers)
 
@@ -119,7 +138,7 @@ with the same credentials:
 DISTRIBUTION=1 \
 CODE_SIGN_IDENTITY='Developer ID Application: Publisher Name (TEAMID)' \
 NOTARY_PROFILE='paletide-release' \
-./scripts/build-client-release.sh "$HOME/Desktop/paletide-macos-v1.6.5.dmg"
+./scripts/build-client-release.sh "$HOME/Desktop/paletide-macos-v1.7.1.dmg"
 ```
 
 The `.app` contains the universal SwiftUI frontend, runtime engine, and all
@@ -207,7 +226,8 @@ preview; Codex receives the theme after **导入并应用** is confirmed.
 
 Image analysis remains local. Paletide downsamples artwork to estimate
 brightness, accent color, visual focus, left/right safe area, and aspect ratio.
-No image is uploaded and no external API is used.
+No image is uploaded or sent to the license service. License checks use only the
+limited activation data described above.
 
 Theme metadata is optional. The defaults are deliberately adaptive:
 

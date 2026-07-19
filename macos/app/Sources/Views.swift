@@ -17,6 +17,8 @@ struct RootView: View {
         switch model.selectedSection {
         case .themes:
           ThemeLibraryView()
+        case .license:
+          LicenseManagementView()
         case .system:
           SystemStatusView()
         case .about:
@@ -40,7 +42,13 @@ struct RootView: View {
         }
 
         Button {
-          Task { await model.refresh() }
+          Task {
+            if model.selectedSection == .license {
+              await model.refreshLicenseManually()
+            } else {
+              await model.refresh()
+            }
+          }
         } label: {
           Image(systemName: "arrow.clockwise")
         }
@@ -60,7 +68,10 @@ struct RootView: View {
     }
     .overlay {
       if model.isBusy {
-        BusyOverlay(title: model.operationTitle) { model.cancelCurrentOperation() }
+        BusyOverlay(
+          title: model.operationTitle,
+          onCancel: model.canCancelOperation ? { model.cancelCurrentOperation() } : nil
+        )
       }
     }
     .overlay(alignment: .bottom) {
@@ -84,11 +95,331 @@ struct RootView: View {
         secondaryButton: .cancel(Text("稍后"))
       )
     }
+    if notice.action == .manageLicense {
+      return Alert(
+        title: Text(notice.title),
+        message: Text(notice.message),
+        primaryButton: .default(Text("打开授权管理")) {
+          model.selectedSection = .license
+        },
+        secondaryButton: .cancel(Text("稍后"))
+      )
+    }
     return Alert(
       title: Text(notice.title),
       message: Text(notice.message),
       dismissButton: .default(Text("好"))
     )
+  }
+}
+
+private struct LicenseManagementView: View {
+  @EnvironmentObject private var model: AppModel
+  @State private var licenseKey = ""
+  @State private var revealsKey = false
+
+  var body: some View {
+    ScrollView {
+      VStack(alignment: .leading, spacing: 24) {
+        HStack(alignment: .top, spacing: 16) {
+          Image(systemName: statusSymbol)
+            .font(.system(size: 30, weight: .medium))
+            .foregroundStyle(statusColor)
+            .frame(width: 48, height: 48)
+            .background(statusColor.opacity(0.10))
+            .clipShape(RoundedRectangle(cornerRadius: 6))
+
+          VStack(alignment: .leading, spacing: 4) {
+            Text("授权管理")
+              .font(.system(size: 24, weight: .semibold))
+            Text(statusTitle)
+              .font(.system(size: 14, weight: .medium))
+              .foregroundStyle(statusColor)
+            Text(model.licenseState.message)
+              .font(.subheadline)
+              .foregroundStyle(.secondary)
+          }
+          Spacer(minLength: 0)
+        }
+
+        if !model.licenseState.authorized {
+          activationSection
+        }
+
+        if model.licenseCleanupNeedsRestart {
+          HStack(spacing: 12) {
+            Image(systemName: "exclamationmark.triangle.fill")
+              .font(.system(size: 18))
+              .foregroundStyle(.orange)
+              .frame(width: 26)
+            VStack(alignment: .leading, spacing: 2) {
+              Text("需要重启 Codex 完成主题移除")
+                .font(.system(size: 14, weight: .semibold))
+              Text("当前本地连接无法安全移除旧主题。请先确认没有未发送的输入。")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 8)
+            Button("恢复并重启") {
+              Task { await model.restoreOfficialAppearance() }
+            }
+            .buttonStyle(.borderedProminent)
+          }
+          .padding(.horizontal, 16)
+          .frame(minHeight: 62)
+          .background(Color(nsColor: .controlBackgroundColor))
+          .clipShape(RoundedRectangle(cornerRadius: 6))
+          .overlay { RoundedRectangle(cornerRadius: 6).stroke(Color.orange.opacity(0.5)) }
+        }
+
+        VStack(alignment: .leading, spacing: 12) {
+          Text("授权状态")
+            .font(.headline)
+          VStack(spacing: 0) {
+            StatusRow(
+              title: "当前状态",
+              value: statusTitle,
+              symbol: statusSymbol,
+              color: statusColor
+            )
+            Divider().padding(.leading, 44)
+            StatusRow(
+              title: "授权码",
+              value: model.licenseState.maskedKey.isEmpty ? "未保存" : model.licenseState.maskedKey,
+              symbol: "key.fill",
+              color: brandColor
+            )
+            Divider().padding(.leading, 44)
+            StatusRow(
+              title: "有效期",
+              value: formatted(model.licenseState.licenseExpiresAt, fallback: expiryFallback),
+              symbol: "calendar.badge.clock",
+              color: .secondary
+            )
+            Divider().padding(.leading, 44)
+            StatusRow(
+              title: "上次在线校验",
+              value: formatted(model.licenseState.lastCheckedAt, fallback: "尚未校验"),
+              symbol: "checkmark.shield",
+              color: .secondary
+            )
+            Divider().padding(.leading, 44)
+            StatusRow(
+              title: "在线租约至",
+              value: formatted(onlineLeaseDate, fallback: licenseDateFallback),
+              symbol: "arrow.triangle.2.circlepath",
+              color: .secondary
+            )
+            Divider().padding(.leading, 44)
+            StatusRow(
+              title: "断网可用至",
+              value: formatted(offlineDeadline, fallback: licenseDateFallback),
+              symbol: "wifi.slash",
+              color: model.licenseState.status == .offlineGrace ? .orange : .secondary
+            )
+          }
+          .background(Color(nsColor: .controlBackgroundColor))
+          .clipShape(RoundedRectangle(cornerRadius: 6))
+          .overlay { RoundedRectangle(cornerRadius: 6).stroke(Color(nsColor: .separatorColor)) }
+        }
+
+        VStack(alignment: .leading, spacing: 12) {
+          Text("本机设备")
+            .font(.headline)
+          HStack(spacing: 12) {
+            Image(systemName: "desktopcomputer")
+              .foregroundStyle(brandColor)
+              .frame(width: 22)
+            VStack(alignment: .leading, spacing: 3) {
+              Text("匿名设备 ID")
+                .font(.system(size: 13, weight: .medium))
+              Text(model.licenseState.installationID.isEmpty ? "正在生成" : model.licenseState.installationID)
+                .font(.caption.monospaced())
+                .foregroundStyle(.secondary)
+                .textSelection(.enabled)
+            }
+            Spacer(minLength: 8)
+            Button {
+              model.copyInstallationID()
+            } label: {
+              Image(systemName: "doc.on.doc")
+            }
+            .buttonStyle(.borderless)
+            .disabled(model.licenseState.installationID.isEmpty)
+            .help("复制匿名设备 ID")
+          }
+          .padding(.horizontal, 14)
+          .frame(minHeight: 58)
+          .background(Color(nsColor: .controlBackgroundColor))
+          .clipShape(RoundedRectangle(cornerRadius: 6))
+          .overlay { RoundedRectangle(cornerRadius: 6).stroke(Color(nsColor: .separatorColor)) }
+          Text("匿名 ID 由这台 Mac 的系统标识单向派生，会稳定识别同一台 Mac，但不会上传原始硬件序列号。可绑定设备数量以购买的授权为准。")
+            .font(.caption)
+            .foregroundStyle(.secondary)
+        }
+
+        HStack(spacing: 10) {
+          if !model.licenseState.maskedKey.isEmpty {
+            Button {
+              Task { await model.refreshLicenseManually() }
+            } label: {
+              Label("刷新授权", systemImage: "arrow.clockwise")
+            }
+            .buttonStyle(.borderedProminent)
+
+          }
+          if canClearLocalLicense {
+            Button(role: .destructive) {
+              Task { await model.clearLocalLicense() }
+            } label: {
+              Label("移除本机授权", systemImage: "trash")
+            }
+            .buttonStyle(.bordered)
+          }
+        }
+        .disabled(model.isBusy)
+
+        if canClearLocalLicense {
+          Text("移除本机授权不会释放服务器上的设备名额。更换 Mac 前，请联系销售方释放旧设备。")
+            .font(.caption)
+            .foregroundStyle(.secondary)
+        }
+      }
+      .padding(28)
+      .frame(maxWidth: 820, alignment: .leading)
+    }
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .background(Color(nsColor: .windowBackgroundColor))
+    .onChange(of: model.licenseState.authorized) { authorized in
+      if authorized { licenseKey = "" }
+    }
+  }
+
+  private var activationSection: some View {
+    VStack(alignment: .leading, spacing: 12) {
+      Text("激活 Paletide")
+        .font(.headline)
+      Text("首次激活需要联网。授权码校验成功后会保存在 macOS 钥匙串中。")
+        .font(.subheadline)
+        .foregroundStyle(.secondary)
+
+      HStack(spacing: 8) {
+        Group {
+          if revealsKey {
+            TextField("输入 PALE- 开头的授权码", text: $licenseKey)
+          } else {
+            SecureField("输入 PALE- 开头的授权码", text: $licenseKey)
+          }
+        }
+        .textFieldStyle(.roundedBorder)
+        .onSubmit { activate() }
+
+        Button {
+          revealsKey.toggle()
+        } label: {
+          Image(systemName: revealsKey ? "eye.slash" : "eye")
+        }
+        .help(revealsKey ? "隐藏授权码" : "显示授权码")
+
+        Button {
+          if let value = NSPasteboard.general.string(forType: .string) {
+            licenseKey = value.trimmingCharacters(in: .whitespacesAndNewlines)
+          }
+        } label: {
+          Image(systemName: "doc.on.clipboard")
+        }
+        .help("粘贴授权码")
+
+        Button("激活") { activate() }
+          .buttonStyle(.borderedProminent)
+          .disabled(licenseKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+      }
+      .disabled(model.isBusy)
+    }
+    .padding(16)
+    .background(Color(nsColor: .controlBackgroundColor))
+    .clipShape(RoundedRectangle(cornerRadius: 6))
+    .overlay { RoundedRectangle(cornerRadius: 6).stroke(Color(nsColor: .separatorColor)) }
+  }
+
+  private func activate() {
+    let key = licenseKey
+    guard !key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, !model.isBusy else { return }
+    Task { await model.activateLicense(key) }
+  }
+
+  private func formatted(_ date: Date?, fallback: String) -> String {
+    guard let date else { return fallback }
+    let formatter = DateFormatter()
+    formatter.locale = Locale(identifier: "zh_CN")
+    formatter.dateFormat = "yyyy-MM-dd HH:mm"
+    return formatter.string(from: date)
+  }
+
+  private var expiryFallback: String {
+    if model.licenseState.maskedKey.isEmpty { return "未提供" }
+    return model.licenseState.authorized ? "长期有效" : "以授权记录为准"
+  }
+
+  private var canClearLocalLicense: Bool {
+    !model.licenseState.maskedKey.isEmpty || model.licenseState.status == .storageError
+  }
+
+  private var onlineLeaseDate: Date? {
+    model.licenseState.authorized ? model.licenseState.onlineLeaseExpiresAt : nil
+  }
+
+  private var offlineDeadline: Date? {
+    model.licenseState.offlineAvailableUntil
+  }
+
+  private var licenseDateFallback: String {
+    if model.licenseState.authorized { return "待联网后确定" }
+    if model.licenseState.status == .notActivated && model.licenseState.maskedKey.isEmpty {
+      return "激活后显示"
+    }
+    if model.licenseState.status == .verificationRequired
+      || model.licenseState.status == .unreachable {
+      return "需要联网校验"
+    }
+    return "当前授权不可用"
+  }
+
+  private var statusTitle: String {
+    switch model.licenseState.status {
+    case .notActivated: return "未激活"
+    case .verificationRequired: return "需要联网验证"
+    case .active: return "已激活"
+    case .offlineGrace: return "离线可用"
+    case .revoked: return "授权已停用"
+    case .expired: return "授权已过期"
+    case .invalid: return "授权码无效"
+    case .deviceLimit: return "设备数量已达上限"
+    case .unreachable: return "无法联系授权服务"
+    case .serverRejected: return "授权请求被拒绝"
+    case .invalidResponse: return "授权响应异常"
+    case .storageError: return "无法保存授权"
+    }
+  }
+
+  private var statusSymbol: String {
+    switch model.licenseState.status {
+    case .active: return "checkmark.shield.fill"
+    case .offlineGrace: return "wifi.slash"
+    case .notActivated, .verificationRequired: return "key.fill"
+    case .expired: return "clock.badge.exclamationmark.fill"
+    case .deviceLimit: return "laptopcomputer.and.iphone"
+    default: return "exclamationmark.shield.fill"
+    }
+  }
+
+  private var statusColor: Color {
+    switch model.licenseState.status {
+    case .active: return .green
+    case .offlineGrace, .verificationRequired, .unreachable: return .orange
+    case .notActivated: return .secondary
+    default: return .red
+    }
   }
 }
 
@@ -466,7 +797,7 @@ private struct SystemStatusView: View {
               Label("暂停主题", systemImage: "pause.fill")
             }
             .buttonStyle(.bordered)
-            .disabled(!model.engine.isInstalled || model.status.session == "paused")
+            .disabled(!model.engine.canPause || model.status.session == "paused")
 
             Button(role: .destructive) {
               Task { await model.restoreOfficialAppearance() }
@@ -578,6 +909,12 @@ private struct AboutPrivacyView: View {
             )
             Divider().padding(.leading, 46)
             PrivacyRow(
+              title: "授权校验使用加密连接",
+              detail: "授权码存在钥匙串；校验时发送授权码、匿名设备 ID、产品与版本信息。",
+              symbol: "key.fill"
+            )
+            Divider().padding(.leading, 46)
+            PrivacyRow(
               title: "不修改官方应用",
               detail: "不替换 .app、app.asar、签名或账号配置。",
               symbol: "checkmark.shield.fill"
@@ -684,12 +1021,18 @@ private struct StatusRow: View {
         .foregroundStyle(color)
         .frame(width: 22)
       Text(title)
-      Spacer()
+        .lineLimit(1)
+      Spacer(minLength: 8)
       Text(value)
         .foregroundStyle(.secondary)
+        .lineLimit(1)
+        .truncationMode(.middle)
+        .multilineTextAlignment(.trailing)
+        .layoutPriority(1)
     }
     .padding(.horizontal, 14)
-    .frame(height: 48)
+    .padding(.vertical, 10)
+    .frame(minHeight: 48)
   }
 }
 
@@ -1839,7 +2182,7 @@ private struct DiagnosticsSheet: View {
 
 private struct BusyOverlay: View {
   let title: String
-  let onCancel: () -> Void
+  let onCancel: (() -> Void)?
 
   var body: some View {
     ZStack {
@@ -1850,10 +2193,12 @@ private struct BusyOverlay: View {
           .controlSize(.small)
         Text(title)
           .font(.system(size: 13, weight: .medium))
-        Divider()
-          .frame(height: 18)
-        Button("取消", action: onCancel)
-          .buttonStyle(.borderless)
+        if let onCancel {
+          Divider()
+            .frame(height: 18)
+          Button("取消", action: onCancel)
+            .buttonStyle(.borderless)
+        }
       }
       .padding(.horizontal, 14)
       .frame(height: 48)
@@ -1916,13 +2261,13 @@ struct MenuBarView: View {
     } label: {
       Label("暂停主题", systemImage: "pause.fill")
     }
-    .disabled(!model.engine.isInstalled)
+    .disabled(!model.engine.canPause)
     Button {
       Task { await model.restoreOfficialAppearance() }
     } label: {
       Label("恢复官方外观", systemImage: "arrow.uturn.backward")
     }
-    .disabled(!model.engine.isInstalled)
+    .disabled(!model.engine.canRestore)
 
     Divider()
     Button("退出主题助手") { NSApp.terminate(nil) }

@@ -77,13 +77,23 @@ do
     fail "layout contract is missing: $contract"
 done
 
-/bin/mkdir -p "$APP/Contents/Resources/engine/references"
+/bin/mkdir -p \
+  "$APP/Contents/Resources/engine/references" \
+  "$APP/Contents/Resources/engine/assets" \
+  "$APP/Contents/Resources/engine/scripts"
 /usr/bin/printf 'fixture app\n' > "$APP/Contents/Info.plist"
 /usr/bin/ditto "$ROOT/presets" "$APP/Contents/Resources/engine/presets"
 /bin/cp \
   "$ROOT/ASSET_MANIFEST.json" \
   "$ROOT/ASSET_LICENSES.md" \
   "$APP/Contents/Resources/engine/"
+/bin/cp "$ROOT/assets/license-public-key.pem" \
+  "$APP/Contents/Resources/engine/assets/license-public-key.pem"
+/bin/cp \
+  "$ROOT/scripts/common-macos.sh" \
+  "$ROOT/scripts/license-check.mjs" \
+  "$ROOT/scripts/license-lease.mjs" \
+  "$APP/Contents/Resources/engine/scripts/"
 /bin/cp \
   "$ROOT/references/asset-provenance.md" \
   "$APP/Contents/Resources/engine/references/asset-provenance.md"

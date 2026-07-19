@@ -73,6 +73,7 @@ case "$TASK_MODE" in auto|ambient|banner|off) ;; *) fail "Invalid task mode: $TA
   || fail "--task-background-zoom requires --task-background-file."
 
 ensure_state_root
+require_valid_license
 IMAGES_DIR="$STATE_ROOT/images"
 THEMES_ROOT="$STATE_ROOT/themes"
 /bin/mkdir -p "$IMAGES_DIR" "$THEMES_ROOT"

@@ -27,6 +27,7 @@ INJECTOR_ALIVE="false"
 CDP_OK="false"
 THEME_NAME=""
 CODEX_RUNNING="false"
+LIVE_REMOVED="false"
 
 read_json_field() {
   # Parse machine-written JSON (one key per line) without python3, which macOS
@@ -35,6 +36,7 @@ read_json_field() {
   /usr/bin/sed -n \
     -e 's/.*"'"$2"'"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' \
     -e 's/.*"'"$2"'"[[:space:]]*:[[:space:]]*\([0-9][0-9]*\).*/\1/p' \
+    -e 's/.*"'"$2"'"[[:space:]]*:[[:space:]]*\(true\|false\).*/\1/p' \
     "$1" 2>/dev/null | /usr/bin/head -n1
 }
 
@@ -85,6 +87,8 @@ if [ -f "$STATE_PATH" ]; then
   saved_port="$(read_json_field "$STATE_PATH" port)"
   [ -n "${saved_port:-}" ] && PORT="$saved_port"
   SESSION="$(read_json_field "$STATE_PATH" session)"
+  saved_live_removed="$(read_json_field "$STATE_PATH" liveRemoved)"
+  [ "$saved_live_removed" = "true" ] && LIVE_REMOVED="true"
   pid="$(read_json_field "$STATE_PATH" injectorPid)"
   saved_start="$(read_json_field "$STATE_PATH" injectorStartedAt)"
   saved_node="$(read_json_field "$STATE_PATH" nodePath)"
@@ -130,9 +134,10 @@ if [ "$JSON" = "true" ]; then
   json_escape() { local s="$1"; s="${s//\\/\\\\}"; s="${s//\"/\\\"}"; printf '%s' "$s"; }
   bool() { [ "$1" = "true" ] && printf 'true' || printf 'false'; }
   case "$PORT" in ''|*[!0-9]*) port_json="\"$(json_escape "$PORT")\"" ;; *) port_json="$PORT" ;; esac
-  printf '{"session":"%s","port":%s,"injectorAlive":%s,"cdpOk":%s,"codexRunning":%s,"themeName":"%s"}\n' \
+  printf '{"session":"%s","port":%s,"injectorAlive":%s,"cdpOk":%s,"codexRunning":%s,"liveRemoved":%s,"themeName":"%s"}\n' \
     "$(json_escape "$SESSION")" "$port_json" "$(bool "$INJECTOR_ALIVE")" \
-    "$(bool "$CDP_OK")" "$(bool "$CODEX_RUNNING")" "$(json_escape "$THEME_NAME")"
+    "$(bool "$CDP_OK")" "$(bool "$CODEX_RUNNING")" "$(bool "$LIVE_REMOVED")" \
+    "$(json_escape "$THEME_NAME")"
   exit 0
 fi
 
@@ -141,4 +146,5 @@ printf 'port=%s\n' "$PORT"
 printf 'injector=%s\n' "$INJECTOR_ALIVE"
 printf 'cdp=%s\n' "$CDP_OK"
 printf 'codex=%s\n' "$CODEX_RUNNING"
+printf 'live_removed=%s\n' "$LIVE_REMOVED"
 printf 'theme=%s\n' "${THEME_NAME:-}"

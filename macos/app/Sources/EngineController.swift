@@ -186,12 +186,15 @@ final class EngineController {
     "scripts/common-macos.sh",
     "scripts/image-metadata.mjs",
     "scripts/injector.mjs",
+    "scripts/license-check.mjs",
+    "scripts/license-lease.mjs",
     "scripts/stage-theme.mjs",
     "scripts/theme-config.mjs",
     "scripts/write-theme.mjs",
     "assets/theme.json",
     "assets/renderer-inject.js",
     "assets/dream-skin.css",
+    "assets/license-public-key.pem",
   ]
 
   let bundledEngineURL: URL
@@ -277,6 +280,8 @@ final class EngineController {
 
   var canRestore: Bool { availableScript("restore-dream-skin-macos.sh") != nil }
 
+  var canPause: Bool { availableScript("pause-dream-skin-macos.sh") != nil }
+
   var canDiagnose: Bool { availableScript("doctor-macos.sh") != nil }
 
   func install() async throws {
@@ -294,8 +299,7 @@ final class EngineController {
   }
 
   func status(deep: Bool = false) async -> EngineStatus {
-    guard isInstalled else { return .off }
-    let script = installedEngineURL.appendingPathComponent("scripts/status-dream-skin-macos.sh")
+    guard let script = availableScript("status-dream-skin-macos.sh") else { return .off }
     var arguments = [script.path, "--json"]
     if deep { arguments.append("--deep") }
     guard let result = try? await commandRunner.run(
@@ -398,11 +402,13 @@ final class EngineController {
   }
 
   func pause() async throws {
-    let script = installedScript("pause-dream-skin-macos.sh")
+    guard let script = availableScript("pause-dream-skin-macos.sh") else {
+      throw CocoaError(.fileNoSuchFile)
+    }
     let result = try await commandRunner.run(
       executableURL: URL(fileURLWithPath: "/bin/bash"),
       arguments: [script.path],
-      currentDirectoryURL: installedEngineURL,
+      currentDirectoryURL: script.deletingLastPathComponent().deletingLastPathComponent(),
       timeoutSeconds: 30
     )
     try requireSuccess(result, operation: "暂停主题")
@@ -501,10 +507,10 @@ final class EngineController {
   }
 
   private func availableScript(_ name: String) -> URL? {
-    let installed = installedScript(name)
-    if fileManager.isExecutableFile(atPath: installed.path) { return installed }
     let bundled = bundledEngineURL.appendingPathComponent("scripts/\(name)")
-    return fileManager.isExecutableFile(atPath: bundled.path) ? bundled : nil
+    if fileManager.isExecutableFile(atPath: bundled.path) { return bundled }
+    let installed = installedScript(name)
+    return fileManager.isExecutableFile(atPath: installed.path) ? installed : nil
   }
 
   private func readVersion(at root: URL) -> String? {

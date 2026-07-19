@@ -85,22 +85,17 @@ jobs:
             exit 1
           fi
 
-      - name: Check version consistency
+      - name: Check macOS version consistency
         shell: bash
         run: |
-          expected="$(tr -d '\r\n' < macos/VERSION)"
+          macos_expected="$(tr -d '\r\n' < macos/VERSION)"
           common="$(sed -n 's/^SKIN_VERSION="\([^"]*\)"$/\1/p' macos/scripts/common-macos.sh)"
           macos_injector="$(sed -n 's/^const SKIN_VERSION = "\([^"]*\)";$/\1/p' macos/scripts/injector.mjs)"
-          windows_injector="$(sed -n 's/^const SKIN_VERSION = "\([^"]*\)";$/\1/p' windows/scripts/injector.mjs)"
           package_version="$(node -p 'JSON.parse(require("fs").readFileSync("macos/package.json", "utf8")).version')"
-          windows_renderer_versions="$(sed -n 's/.*version: "\([^"]*\)".*/\1/p' windows/assets/renderer-inject.js)"
-          test -n "$expected"
-          test "$common" = "$expected"
-          test "$macos_injector" = "$expected"
-          test "$windows_injector" = "$expected"
-          test "$package_version" = "$expected"
-          test "$(printf '%s\n' "$windows_renderer_versions" | wc -l | tr -d ' ')" = "2"
-          test "$(printf '%s\n' "$windows_renderer_versions" | sort -u)" = "$expected"
+          test -n "$macos_expected"
+          test "$common" = "$macos_expected"
+          test "$macos_injector" = "$macos_expected"
+          test "$package_version" = "$macos_expected"
 
       - name: Run portable Node.js regressions
         shell: bash

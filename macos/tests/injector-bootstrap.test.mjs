@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import fs from "node:fs/promises";
 import path from "node:path";
 import vm from "node:vm";
@@ -189,7 +190,9 @@ assert.match(
 );
 
 const flushStart = source.indexOf("async function flushStandardStreams()");
-const cliStart = source.indexOf('if (path.resolve(process.argv[1] || "") === path.resolve(scriptPath))');
+const cliStart = source.indexOf(
+  "if (canonicalEntrypoint(process.argv[1]) === canonicalEntrypoint(scriptPath))",
+);
 assert.ok(flushStart >= 0 && cliStart > flushStart, "The injector CLI lifecycle helpers must remain discoverable.");
 const flushSource = source.slice(flushStart, cliStart);
 const cliSource = source.slice(cliStart);
@@ -213,5 +216,22 @@ assert.match(
   /if \(!persistent\) \{[\s\S]*await flushStandardStreams\(\);\s*process\.exit\(process\.exitCode \?\? 0\);\s*\}/,
   "Every non-watch mode must flush its result and terminate explicitly.",
 );
+
+const symlinkRoot = await fs.mkdtemp(path.join("/tmp", "paletide-injector-entry-"));
+try {
+  const symlinkPath = path.join(symlinkRoot, "injector-link.mjs");
+  await fs.symlink(injectorPath, symlinkPath);
+  const linkedRun = spawnSync(process.execPath, [
+    symlinkPath,
+    "--check-payload",
+    "--theme-dir",
+    path.resolve(here, "../presets/preset-midnight-aurora"),
+  ], { encoding: "utf8", timeout: 10_000 });
+  assert.equal(linkedRun.status, 0, linkedRun.stderr || "Symlinked injector entrypoint failed.");
+  const linkedPayload = JSON.parse(linkedRun.stdout);
+  assert.equal(linkedPayload.pass, true, "A symlinked injector entrypoint must execute normally.");
+} finally {
+  await fs.rm(symlinkRoot, { recursive: true, force: true });
+}
 
 console.log("PASS: injection bootstrap and one-shot exit safeguards are intact.");

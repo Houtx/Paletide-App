@@ -6,9 +6,11 @@ set -euo pipefail
 . "$(cd "$(dirname "$0")" && pwd -P)/common-macos.sh"
 
 INSTALL_SWIFTBAR="true"
+PRINT_ENGINE_ROOT="false"
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --no-brew) INSTALL_SWIFTBAR="false"; shift ;;
+    --print-engine-root) PRINT_ENGINE_ROOT="true"; shift ;;
     *) fail "Unknown argument: $1" ;;
   esac
 done
@@ -16,10 +18,30 @@ done
 PLUGIN_SRC="$PROJECT_ROOT/menubar/codex_dream_skin.10s.sh"
 [ -f "$PLUGIN_SRC" ] || fail "Plugin source missing: $PLUGIN_SRC"
 
-# Prefer installed engine when this tree is the repo and engine already exists.
+# Never mix scripts from different engine versions. A partial copy can bypass
+# new runtime gates or leave newer commands sourcing an older common helper.
 ENGINE_ROOT="$PROJECT_ROOT"
-if [ -d "$INSTALL_ROOT/scripts" ]; then
+if [ "$PROJECT_ROOT" != "$INSTALL_ROOT" ] && [ -d "$INSTALL_ROOT/scripts" ]; then
+  PROJECT_VERSION="$(/usr/bin/tr -d '[:space:]' < "$PROJECT_ROOT/VERSION")"
+  INSTALLED_VERSION="$(/usr/bin/tr -d '[:space:]' < "$INSTALL_ROOT/VERSION" 2>/dev/null || true)"
+  [ -n "$PROJECT_VERSION" ] && [ "$INSTALLED_VERSION" = "$PROJECT_VERSION" ] || \
+    fail "Installed components do not match Paletide $PROJECT_VERSION. Open Paletide and update components before installing the menu bar plugin."
+  for required in \
+    scripts/common-macos.sh scripts/start-dream-skin-macos.sh \
+    scripts/pause-dream-skin-macos.sh scripts/status-dream-skin-macos.sh \
+    scripts/apply-from-menubar-macos.sh scripts/switch-theme-macos.sh \
+    scripts/load-image-theme-macos.sh scripts/injector.mjs \
+    scripts/license-check.mjs scripts/license-lease.mjs \
+    assets/license-public-key.pem; do
+    [ -f "$INSTALL_ROOT/$required" ] || \
+      fail "Installed components are incomplete ($required). Open Paletide and repair components before installing the menu bar plugin."
+  done
   ENGINE_ROOT="$INSTALL_ROOT"
+fi
+
+if [ "$PRINT_ENGINE_ROOT" = "true" ]; then
+  printf '%s\n' "$ENGINE_ROOT"
+  exit 0
 fi
 
 PLUGIN_DIR="$STATE_ROOT/menubar"
@@ -34,20 +56,6 @@ PLUGIN_DST="$PLUGIN_DIR/codex_dream_skin.10s.sh"
   /usr/bin/tail -n +2 "$PLUGIN_SRC"
 } > "$PLUGIN_DST"
 /bin/chmod 755 "$PLUGIN_DST"
-
-# Keep a copy inside the engine tree when installed separately from this tree.
-if [ -d "$INSTALL_ROOT" ] && [ "$PROJECT_ROOT" != "$INSTALL_ROOT" ]; then
-  /bin/mkdir -p "$INSTALL_ROOT/menubar" "$INSTALL_ROOT/scripts"
-  /bin/cp -f "$PLUGIN_SRC" "$INSTALL_ROOT/menubar/codex_dream_skin.10s.sh"
-  /bin/chmod 755 "$INSTALL_ROOT/menubar/codex_dream_skin.10s.sh"
-  for name in pause-dream-skin-macos.sh status-dream-skin-macos.sh apply-from-menubar-macos.sh \
-    switch-theme-macos.sh load-image-theme-macos.sh install-menubar-macos.sh; do
-    if [ -f "$PROJECT_ROOT/scripts/$name" ]; then
-      /bin/cp -f "$PROJECT_ROOT/scripts/$name" "$INSTALL_ROOT/scripts/$name"
-      /bin/chmod 755 "$INSTALL_ROOT/scripts/$name"
-    fi
-  done
-fi
 
 /bin/chmod 755 \
   "$PROJECT_ROOT/scripts/pause-dream-skin-macos.sh" \

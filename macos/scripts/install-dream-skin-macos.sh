@@ -45,6 +45,7 @@ if [ "$IN_PLACE" = "false" ] && [ "$PROJECT_ROOT" != "$INSTALL_ROOT" ]; then
   discover_codex_app
   require_macos_runtime
   ensure_state_root
+  require_valid_license
   codex_is_running && fail "Close Codex before installation so config.toml cannot be rewritten while the app is saving it."
   if [ -f "$STATE_PATH" ]; then
     stop_recorded_injector || fail "Could not stop the existing injector; the installed engine was left unchanged."
@@ -61,6 +62,7 @@ fi
 discover_codex_app
 require_macos_runtime
 ensure_state_root
+require_valid_license
 codex_is_running && fail "Close Codex before installation so config.toml cannot be rewritten while the app is saving it."
 seed_bundled_presets
 if [ ! -f "$THEME_DIR/theme.json" ]; then

@@ -43,12 +43,16 @@ if [ "$DEBUG_READY" = "true" ]; then
   REMOVED="true"
 fi
 
+LIVE_REMOVED="$REMOVED"
+if ! codex_is_running; then LIVE_REMOVED="true"; fi
+
 "$NODE" -e '
   const fs = require("node:fs");
   const file = process.argv[1];
   const port = Number(process.argv[2]);
   const themeDir = process.argv[3];
   const root = process.argv[4];
+  const liveRemoved = process.argv[5] === "true";
   let prev = {};
   try { prev = JSON.parse(fs.readFileSync(file, "utf8")); } catch {}
   const state = {
@@ -60,13 +64,14 @@ fi
     injectorStartedAt: "",
     themeDir,
     projectRoot: root,
+    liveRemoved,
     pausedAt: new Date().toISOString(),
     updatedAt: new Date().toISOString()
   };
   const temporary = `${file}.${process.pid}.tmp`;
   fs.writeFileSync(temporary, `${JSON.stringify(state, null, 2)}\n`, { mode: 0o600 });
   fs.renameSync(temporary, file);
-' "$STATE_PATH" "$PORT" "$THEME_DIR" "$PROJECT_ROOT"
+' "$STATE_PATH" "$PORT" "$THEME_DIR" "$PROJECT_ROOT" "$LIVE_REMOVED"
 
 if [ "$REMOVED" = "true" ]; then
   printf 'Paletide paused (theme removed; Codex left running). Port %s may still be in debug mode.\n' "$PORT"

@@ -1,5 +1,5 @@
 import fs from "node:fs/promises";
-import { constants as fsConstants, watch as watchFs } from "node:fs";
+import { constants as fsConstants, realpathSync, watch as watchFs } from "node:fs";
 import { createHash } from "node:crypto";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -8,13 +8,19 @@ import { readImageMetadata } from "./image-metadata.mjs";
 const scriptPath = fileURLToPath(import.meta.url);
 const here = path.dirname(scriptPath);
 const root = path.resolve(here, "..");
-const SKIN_VERSION = "1.6.5";
+const SKIN_VERSION = "1.7.1";
 const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "[::1]"]);
 const CDP_ID_PATTERN = /^[A-Za-z0-9._-]{1,200}$/;
 const MAX_ART_BYTES = 16 * 1024 * 1024;
 const MAX_TOTAL_ART_BYTES = 32 * 1024 * 1024;
 const ARTWORK_ROLES = ["homeHero", "homeBackground", "taskBackground"];
+const LICENSE_RECHECK_INTERVAL_MS = 30 * 1000;
 let staticPayloadAssets = null;
+
+async function validateRuntimeLicense() {
+  const { validateInstalledLicense } = await import("./license-check.mjs");
+  return validateInstalledLicense();
+}
 
 function parseArgs(argv) {
   const options = {
@@ -590,6 +596,7 @@ async function applyToSession(session, payload) {
 
 async function removeFromSession(session) {
   return session.evaluate(`(() => {
+    window.__CODEX_DREAM_SKIN_EARLY_GENERATION__ = "disabled:" + Date.now();
     window.__CODEX_DREAM_SKIN_DISABLED__ = true;
     const state = window.__CODEX_DREAM_SKIN_STATE__;
     if (state?.cleanup) return state.cleanup();
@@ -742,6 +749,9 @@ async function capture(session, outputPath) {
 }
 
 async function runOneShot(options) {
+  if (options.mode === "once" || (options.reload && options.mode !== "remove")) {
+    await validateRuntimeLicense();
+  }
   const connected = await connectCodexTargets(options.port, options.timeoutMs);
   const loaded = (options.mode === "once" || options.reload) ? await loadPayload(options.themeDir) : null;
   const payload = loaded?.payload ?? null;
@@ -776,6 +786,24 @@ async function runOneShot(options) {
   console.log(JSON.stringify({ mode: options.mode, version: SKIN_VERSION, port: options.port, targets: results }, null, 2));
   const failed = results.length === 0 || results.some((item) => options.mode === "remove" ? item.result !== true : !item.result?.pass);
   if (failed) process.exitCode = 2;
+}
+
+async function removeLiveThemeBestEffort(options) {
+  let connected = [];
+  try {
+    connected = await connectCodexTargets(options.port, Math.min(options.timeoutMs, 5000));
+  } catch {
+    return;
+  }
+  await Promise.all(connected.map(async ({ session }) => {
+    try {
+      await removeFromSession(session);
+    } catch {
+      // Cleanup is best effort when a license has already become invalid.
+    } finally {
+      session.close();
+    }
+  }));
 }
 
 export function earlyPayloadFor(payload, revision) {
@@ -840,6 +868,12 @@ function watchPayloadSources(themeDir, onDirty) {
 }
 
 async function runWatch(options) {
+  try {
+    await validateRuntimeLicense();
+  } catch (error) {
+    await removeLiveThemeBestEffort(options);
+    throw error;
+  }
   let current = await loadPayload(options.themeDir);
   const sessions = new Map();
   const rejected = new Set();
@@ -848,6 +882,8 @@ async function runWatch(options) {
   let reloadChain = Promise.resolve();
   let discoveryDelayMs = 100;
   let lastListErrorAt = 0;
+  let nextLicenseCheckAt = Date.now() + LICENSE_RECHECK_INTERVAL_MS;
+  const fallbackTimers = new Set();
   const stop = () => { stopping = true; };
   process.on("SIGINT", stop);
   process.on("SIGTERM", stop);
@@ -867,6 +903,7 @@ async function runWatch(options) {
   };
 
   const refreshPayload = async () => {
+    if (stopping) return;
     const next = await loadPayload(options.themeDir);
     if (next.revision === current.revision) return;
     current = next;
@@ -892,6 +929,7 @@ async function runWatch(options) {
   };
 
   const queuePayloadRefresh = ({ staticChanged = false } = {}) => {
+    if (stopping) return;
     if (staticChanged) invalidateStaticPayloadAssets();
     if (reloadTimer) clearTimeout(reloadTimer);
     reloadTimer = setTimeout(() => {
@@ -905,6 +943,17 @@ async function runWatch(options) {
 
   try {
     while (!stopping) {
+      if (Date.now() >= nextLicenseCheckAt) {
+        try {
+          await validateRuntimeLicense();
+          nextLicenseCheckAt = Date.now() + LICENSE_RECHECK_INTERVAL_MS;
+        } catch (error) {
+          stopping = true;
+          process.exitCode = 3;
+          console.error(`[paletide] license lease ended (${error?.code ?? "license_check_failed"})`);
+          break;
+        }
+      }
       let targets = [];
       try {
         targets = await listAppTargets(options.port);
@@ -953,10 +1002,15 @@ async function runWatch(options) {
           }
           rejected.delete(target.id);
           session.on("Page.loadEventFired", () => {
-            if (!record.needsLoadFallback) return;
-            setTimeout(() => applyToSession(session, current.payload).catch((error) => {
-              console.error(`[paletide] fallback reinject failed: ${error.message}`);
-            }), 0);
+            if (stopping || !record.needsLoadFallback) return;
+            const timer = setTimeout(() => {
+              fallbackTimers.delete(timer);
+              if (stopping) return;
+              applyToSession(session, current.payload).catch((error) => {
+                console.error(`[paletide] fallback reinject failed: ${error.message}`);
+              });
+            }, 0);
+            fallbackTimers.add(timer);
           });
           const earlyApplied = await session.evaluate(
             `window.__CODEX_DREAM_SKIN_EARLY_APPLIED__ === ${JSON.stringify(current.revision)}`,
@@ -980,10 +1034,16 @@ async function runWatch(options) {
     }
   } finally {
     if (reloadTimer) clearTimeout(reloadTimer);
+    for (const timer of fallbackTimers) clearTimeout(timer);
+    fallbackTimers.clear();
     closePayloadWatchers();
     await reloadChain.catch(() => {});
     await Promise.all([...sessions.values()].map((record) => removeEarly(record)));
+    await Promise.all([...sessions.values()].map((record) => (
+      removeFromSession(record.session).catch(() => {})
+    )));
     for (const record of sessions.values()) record.session.close();
+    await removeLiveThemeBestEffort(options);
   }
 }
 
@@ -992,7 +1052,16 @@ async function flushStandardStreams() {
   await Promise.all([flush(process.stdout), flush(process.stderr)]);
 }
 
-if (path.resolve(process.argv[1] || "") === path.resolve(scriptPath)) {
+function canonicalEntrypoint(value) {
+  if (!value) return "";
+  try {
+    return realpathSync(value);
+  } catch {
+    return path.resolve(value);
+  }
+}
+
+if (canonicalEntrypoint(process.argv[1]) === canonicalEntrypoint(scriptPath)) {
   let persistent = false;
   try {
     const options = parseArgs(process.argv.slice(2));

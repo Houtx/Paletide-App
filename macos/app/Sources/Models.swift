@@ -2,6 +2,7 @@ import Foundation
 
 enum AppSection: String, CaseIterable, Identifiable {
   case themes
+  case license
   case system
   case about
 
@@ -10,6 +11,7 @@ enum AppSection: String, CaseIterable, Identifiable {
   var title: String {
     switch self {
     case .themes: return "主题库"
+    case .license: return "授权管理"
     case .system: return "运行状态"
     case .about: return "关于与隐私"
     }
@@ -18,6 +20,7 @@ enum AppSection: String, CaseIterable, Identifiable {
   var symbol: String {
     switch self {
     case .themes: return "paintpalette"
+    case .license: return "key.fill"
     case .system: return "gauge"
     case .about: return "info.circle"
     }
@@ -358,6 +361,7 @@ struct EngineStatus: Codable, Equatable {
   let injectorAlive: Bool
   let cdpOk: Bool
   let codexRunning: Bool
+  let liveRemoved: Bool?
   let themeName: String
 
   static let off = EngineStatus(
@@ -366,6 +370,7 @@ struct EngineStatus: Codable, Equatable {
     injectorAlive: false,
     cdpOk: false,
     codexRunning: false,
+    liveRemoved: nil,
     themeName: ""
   )
 
@@ -543,6 +548,7 @@ struct UserNotice: Identifiable {
 
   enum Action: Equatable {
     case installComponents
+    case manageLicense
   }
 
   let id = UUID()
