@@ -78,15 +78,15 @@ Paletide/
 
 ## 6. 内置素材基线
 
-当前精选主题展示名为「珊瑚流光 / Coral Flow」，采用原创无人物抽象图形。
+当前 macOS 发行包含「云窝小獭」「轨道星港」「环潮远境」「雾杉晨谷」「深海流萤」和「纸境工坊」六套原创三图主题，不含可识别人物、现成角色或第三方品牌元素。
 
 | 资产 | 路径 | 说明 |
 |---|---|---|
-| 主题包 | `macos/presets/preset-romantic-rose/` | `legacy compatibility` ID，升级时不得改名 |
-| 文档源图 | `docs/images/presets/romantic-rose-source.png` | `legacy compatibility` 路径，内容为安全抽象源图 |
-| 生成规范 | `docs/reference-background-prompt-guide.md` | 商用素材规则与验收清单 |
+| 主题包 | `macos/presets/preset-*/` | 每套包含顶部图、首页背景图、任务页背景图与 `theme.json` |
+| 生成源与记录 | `macos/references/generated/` | 完整提示词、源图哈希、审核结果与派生脚本 |
+| 生成规范 | `docs/reference-background-prompt-guide.md` | 三图尺寸、商用素材规则与验收清单 |
 
-兼容路径中的 `romantic-rose` 只用于识别既有安装，属于 `legacy compatibility`，不作为展示名。新增主题必须使用新的唯一 ID，并同时提供 `theme.json` 和背景图片。
+六个既有 `preset-*` 目录名只用于识别已有安装，属于 `legacy compatibility`，不作为展示名。新增主题必须使用新的唯一 ID，并同时提供 `theme.json`、`home-hero.jpg`、`background.jpg` 和 `task-background.jpg`。根 `image` 仍指向首页背景，供旧组件回退。
 
 ## 7. 安全边界
 

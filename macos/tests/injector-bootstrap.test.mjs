@@ -9,6 +9,24 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const injectorPath = path.resolve(here, "../scripts/injector.mjs");
 const source = await fs.readFile(injectorPath, "utf8");
 
+for (const variable of [
+  "--dream-skin-home-hero-art",
+  "--dream-skin-home-background-art",
+  "--dream-skin-task-background-art",
+  "--ds-home-hero-zoom",
+  "--ds-home-background-zoom",
+  "--ds-task-background-zoom",
+  "--ds-home-hero-size",
+  "--ds-home-background-size",
+  "--ds-task-background-size",
+]) {
+  assert.match(
+    source,
+    new RegExp(`removeProperty\\('${variable}'\\)`),
+    `Fallback removal must clear ${variable}.`,
+  );
+}
+
 function createFixture() {
   const observers = [];
   const timers = new Map();

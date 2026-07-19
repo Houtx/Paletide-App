@@ -26,6 +26,17 @@
   --ds-focus-x: var(--dream-skin-focus-x, var(--dream-art-focus-x, 50%));
   --ds-focus-y: var(--dream-skin-focus-y, var(--dream-art-focus-y, 50%));
   --ds-art-position: var(--dream-art-position, var(--dream-skin-art-position, var(--ds-focus-x) var(--ds-focus-y)));
+  --ds-home-hero-position: var(--ds-art-position);
+  --ds-home-background-position: var(--ds-art-position);
+  --ds-task-background-position: var(--ds-art-position);
+  --ds-home-hero-zoom: 1;
+  --ds-home-background-zoom: 1;
+  --ds-task-background-zoom: 1;
+  --ds-home-hero-size: cover;
+  --ds-home-background-size: cover;
+  --ds-task-background-size: cover;
+  --ds-task-banner-clip-top: 0%;
+  --ds-task-banner-clip-bottom: 0%;
   --ds-safe-side: left;
   --ds-hero-scrim: linear-gradient(90deg,
     rgb(var(--ds-bg-rgb) / .90) 0%,
@@ -281,37 +292,55 @@ html.codex-dream-skin main.main-surface:not(.dream-skin-home-shell)::before {
   inset: 0;
   z-index: 0;
   pointer-events: none;
-  background-image: var(--ds-task-fade), var(--ds-task-shade), var(--dream-skin-art);
+  background-image: var(--dream-skin-task-background-art, var(--dream-skin-art));
   background-repeat: no-repeat;
-  background-position: center, center, var(--ds-art-position);
-  background-size: 100% 100%, 100% 100%, cover;
+  background-position: var(--ds-task-background-position);
+  background-size: cover;
+  transform: scale(var(--ds-task-background-zoom));
+  transform-origin: var(--ds-task-background-position);
   opacity: .78;
 }
 
-html.codex-dream-skin[data-dream-shell="light"] main.main-surface:not(.dream-skin-home-shell)::before {
+html.codex-dream-skin main.main-surface:not(.dream-skin-home-shell)::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background-image: var(--ds-task-fade), var(--ds-task-shade);
+  background-repeat: no-repeat;
+  background-position: center, center;
+  background-size: 100% 100%, 100% 100%;
+  opacity: .78;
+}
+
+html.codex-dream-skin[data-dream-shell="light"] main.main-surface:not(.dream-skin-home-shell)::before,
+html.codex-dream-skin[data-dream-shell="light"] main.main-surface:not(.dream-skin-home-shell)::after {
   opacity: .72;
 }
 
-html.codex-dream-skin:is([data-dream-art-wide="true"], [data-dream-art-aspect="wide"], [data-dream-art-aspect="ultrawide"])
+html.codex-dream-skin:is([data-dream-task-background-wide="true"], [data-dream-task-background-aspect="wide"], [data-dream-task-background-aspect="ultrawide"])
   main.main-surface:not(.dream-skin-home-shell)::before {
-  background-position: center, center, var(--ds-art-position);
-  background-size: 100% 100%, 100% 100%, cover;
+  background-position: var(--ds-task-background-position);
+  background-size: cover;
 }
 
-html.codex-dream-skin:is([data-dream-task-mode="ambient"], [data-dream-art-task-mode="ambient"], [data-dream-task-mode="banner"], [data-dream-art-task-mode="banner"])
-  main.main-surface:not(.dream-skin-home-shell)::before {
+html.codex-dream-skin:is([data-dream-task-mode="ambient"], [data-dream-art-task-mode="ambient"])
+  main.main-surface:not(.dream-skin-home-shell)::before,
+html.codex-dream-skin:is([data-dream-task-mode="ambient"], [data-dream-art-task-mode="ambient"])
+  main.main-surface:not(.dream-skin-home-shell)::after {
   inset: 0;
   height: auto;
 }
 
-html.codex-dream-skin:is([data-dream-task-mode="ambient"], [data-dream-art-task-mode="ambient"], [data-dream-task-mode="banner"], [data-dream-art-task-mode="banner"])[data-dream-art-wide="true"]:has(main.main-surface:not(.dream-skin-home-shell)) body {
-  background-image: var(--dream-skin-art) !important;
-  background-position: var(--ds-art-position) !important;
-  background-size: cover !important;
+html.codex-dream-skin:is([data-dream-task-mode="ambient"], [data-dream-art-task-mode="ambient"])[data-dream-task-background-wide="true"]:has(main.main-surface:not(.dream-skin-home-shell)) body {
+  background-image: var(--dream-skin-task-background-art, var(--dream-skin-art)) !important;
+  background-position: var(--ds-task-background-position) !important;
+  background-size: var(--ds-task-background-size) !important;
   background-repeat: no-repeat !important;
 }
 
-html.codex-dream-skin:is([data-dream-task-mode="ambient"], [data-dream-art-task-mode="ambient"], [data-dream-task-mode="banner"], [data-dream-art-task-mode="banner"])[data-dream-art-wide="true"]:has(main.main-surface:not(.dream-skin-home-shell))
+html.codex-dream-skin:is([data-dream-task-mode="ambient"], [data-dream-art-task-mode="ambient"])[data-dream-task-background-wide="true"]:has(main.main-surface:not(.dream-skin-home-shell))
   aside.app-shell-left-panel {
   background: linear-gradient(90deg,
     var(--ds-task-immersive-sidebar),
@@ -324,12 +353,12 @@ html.codex-dream-skin:is([data-dream-task-mode="ambient"], [data-dream-art-task-
 
 /* Native sidebar resize chrome inherits the sidebar background and extends
    20px into the main surface. Keeping it clear preserves one continuous image. */
-html.codex-dream-skin:is([data-dream-task-mode="ambient"], [data-dream-art-task-mode="ambient"], [data-dream-task-mode="banner"], [data-dream-art-task-mode="banner"])[data-dream-art-wide="true"]:has(main.main-surface:not(.dream-skin-home-shell))
+html.codex-dream-skin:is([data-dream-task-mode="ambient"], [data-dream-art-task-mode="ambient"])[data-dream-task-background-wide="true"]:has(main.main-surface:not(.dream-skin-home-shell))
   aside.app-shell-left-panel::after {
   background: transparent !important;
 }
 
-html.codex-dream-skin:is([data-dream-task-mode="ambient"], [data-dream-art-task-mode="ambient"], [data-dream-task-mode="banner"], [data-dream-art-task-mode="banner"])[data-dream-art-wide="true"]:has(main.main-surface:not(.dream-skin-home-shell))
+html.codex-dream-skin:is([data-dream-task-mode="ambient"], [data-dream-art-task-mode="ambient"])[data-dream-task-background-wide="true"]:has(main.main-surface:not(.dream-skin-home-shell))
   main.main-surface:not(.dream-skin-home-shell) {
   background: linear-gradient(90deg,
     var(--ds-task-immersive-edge),
@@ -340,12 +369,14 @@ html.codex-dream-skin:is([data-dream-task-mode="ambient"], [data-dream-art-task-
   box-shadow: none !important;
 }
 
-html.codex-dream-skin:is([data-dream-task-mode="ambient"], [data-dream-art-task-mode="ambient"], [data-dream-task-mode="banner"], [data-dream-art-task-mode="banner"])[data-dream-art-wide="true"]
-  main.main-surface:not(.dream-skin-home-shell)::before {
+html.codex-dream-skin:is([data-dream-task-mode="ambient"], [data-dream-art-task-mode="ambient"])[data-dream-task-background-wide="true"]
+  main.main-surface:not(.dream-skin-home-shell)::before,
+html.codex-dream-skin:is([data-dream-task-mode="ambient"], [data-dream-art-task-mode="ambient"])[data-dream-task-background-wide="true"]
+  main.main-surface:not(.dream-skin-home-shell)::after {
   content: none;
 }
 
-html.codex-dream-skin:is([data-dream-task-mode="ambient"], [data-dream-art-task-mode="ambient"], [data-dream-task-mode="banner"], [data-dream-art-task-mode="banner"])[data-dream-art-wide="true"]:has(main.main-surface:not(.dream-skin-home-shell))
+html.codex-dream-skin:is([data-dream-task-mode="ambient"], [data-dream-art-task-mode="ambient"])[data-dream-task-background-wide="true"]:has(main.main-surface:not(.dream-skin-home-shell))
   .composer-surface-chrome {
   background: var(--ds-immersive-composer-solid) !important;
   border: 0 !important;
@@ -356,7 +387,7 @@ html.codex-dream-skin:is([data-dream-task-mode="ambient"], [data-dream-art-task-
   backdrop-filter: none !important;
 }
 
-html.codex-dream-skin:is([data-dream-task-mode="ambient"], [data-dream-art-task-mode="ambient"], [data-dream-task-mode="banner"], [data-dream-art-task-mode="banner"])[data-dream-art-wide="true"]:has(main.main-surface:not(.dream-skin-home-shell))
+html.codex-dream-skin:is([data-dream-task-mode="ambient"], [data-dream-art-task-mode="ambient"])[data-dream-task-background-wide="true"]:has(main.main-surface:not(.dream-skin-home-shell))
   main.main-surface > header.app-header-tint {
   background: transparent !important;
   border-bottom: 0 !important;
@@ -364,7 +395,7 @@ html.codex-dream-skin:is([data-dream-task-mode="ambient"], [data-dream-art-task-
   backdrop-filter: none !important;
 }
 
-html.codex-dream-skin:is([data-dream-task-mode="ambient"], [data-dream-art-task-mode="ambient"], [data-dream-task-mode="banner"], [data-dream-art-task-mode="banner"])[data-dream-art-wide="true"]
+html.codex-dream-skin:is([data-dream-task-mode="ambient"], [data-dream-art-task-mode="ambient"])[data-dream-task-background-wide="true"]
   main.main-surface:not(.dream-skin-home-shell) [class*="_markdown"] {
   color: var(--ds-text) !important;
   text-shadow:
@@ -372,31 +403,117 @@ html.codex-dream-skin:is([data-dream-task-mode="ambient"], [data-dream-art-task-
     0 0 10px rgb(var(--ds-bg-rgb) / .58);
 }
 
-html.codex-dream-skin[data-dream-shell="light"]:is([data-dream-task-mode="ambient"], [data-dream-art-task-mode="ambient"], [data-dream-task-mode="banner"], [data-dream-art-task-mode="banner"])[data-dream-art-wide="true"]
-  main.main-surface:not(.dream-skin-home-shell) [class*="_markdown"] {
-  text-shadow:
-    0 1px 2px rgb(var(--ds-panel-rgb) / .92),
-    0 0 10px rgb(var(--ds-panel-rgb) / .72);
+html.codex-dream-skin[data-dream-shell="light"]
+  main.main-surface:not(.dream-skin-home-shell) .thread-scroll-container {
+  --color-token-conversation-header: rgb(var(--ds-muted-rgb) / .72);
+  --color-token-conversation-summary-trailing: rgb(var(--ds-muted-rgb) / .78);
+  --color-token-conversation-summary-leading: rgb(var(--ds-muted-rgb) / .82);
+  --color-token-conversation-body: rgb(var(--ds-muted-rgb) / .92);
+  --shimmer-text-secondary: rgb(var(--ds-muted-rgb) / .92);
+  --shimmer-contrast: rgb(var(--ds-text-rgb) / .96);
+}
+
+html.codex-dream-skin[data-dream-shell="light"]
+  main.main-surface:not(.dream-skin-home-shell) .thread-scroll-container
+  .loading-shimmer-pure-text {
+  --shimmer-text-secondary: rgb(var(--ds-muted-rgb) / .92) !important;
+  --shimmer-contrast: rgb(var(--ds-text-rgb) / .96) !important;
+}
+
+/* Explicit dark themes still run inside Codex's electron-light chrome. Scope
+   the corrected native tokens to the task thread so light resource cards and
+   the environment panel retain their own readable foregrounds. */
+html.electron-light.codex-dream-skin[data-dream-shell="dark"]
+  main.main-surface:not(.dream-skin-home-shell) .thread-scroll-container {
+  --color-token-conversation-header: rgb(var(--ds-muted-rgb) / .72);
+  --color-token-conversation-summary-trailing: rgb(var(--ds-muted-rgb) / .78);
+  --color-token-conversation-summary-leading: rgb(var(--ds-muted-rgb) / .82);
+  --color-token-conversation-body: rgb(var(--ds-muted-rgb) / .92);
+  --shimmer-text-secondary: rgb(var(--ds-muted-rgb) / .92);
+  --shimmer-contrast: rgb(var(--ds-text-rgb) / .96);
+}
+
+html.electron-light.codex-dream-skin[data-dream-shell="dark"]
+  main.main-surface:not(.dream-skin-home-shell) .thread-scroll-container
+  .loading-shimmer-pure-text {
+  --shimmer-text-secondary: rgb(var(--ds-muted-rgb) / .92) !important;
+  --shimmer-contrast: rgb(var(--ds-text-rgb) / .96) !important;
+}
+
+html.electron-light.codex-dream-skin[data-dream-shell="dark"]
+  main.main-surface:not(.dream-skin-home-shell) .thread-scroll-container
+  :is([class~="text-token-text-secondary"], [class~="text-token-conversation-body"]):not([class*="bg-token-dropdown-background"] *):not(.thread-diff-virtualized *):not(.composer-surface-chrome *) {
+  color: rgb(var(--ds-muted-rgb) / .92) !important;
+}
+
+html.electron-light.codex-dream-skin[data-dream-shell="dark"]
+  main.main-surface:not(.dream-skin-home-shell) .thread-scroll-container
+  [class~="text-token-text-tertiary"]:not([class*="bg-token-dropdown-background"] *):not(.thread-diff-virtualized *):not(.composer-surface-chrome *) {
+  color: rgb(var(--ds-muted-rgb) / .72) !important;
+}
+
+html.electron-light.codex-dream-skin[data-dream-shell="dark"]
+  main.main-surface:not(.dream-skin-home-shell) .thread-scroll-container
+  button[class*="_chip_"] {
+  border-color: rgb(var(--ds-muted-rgb) / .24) !important;
+  background: rgb(var(--ds-panel-2-rgb) / .82) !important;
+  color: var(--ds-muted) !important;
+}
+
+html.electron-light.codex-dream-skin[data-dream-shell="dark"]
+  main.main-surface:not(.dream-skin-home-shell) .thread-scroll-container
+  button[class*="_chip_"] * {
+  color: currentColor !important;
+}
+
+/* Native task markdown can retain dark-shell utility colors after Codex moves
+   to a light shell. Keep this scoped to prose so code and controls retain their
+   own syntax, token, and action colors. */
+html.codex-dream-skin[data-dream-shell="light"]
+  main.main-surface:not(.dream-skin-home-shell) .thread-scroll-container
+  :is([class*="_markdownContent_"], [class*="_markdownText_"], .inline-markdown, [class*="_inlineMarkdown_"], [data-message-author-role]),
+html.codex-dream-skin[data-dream-shell="light"]
+  main.main-surface:not(.dream-skin-home-shell) .thread-scroll-container
+  :is([class*="_markdownContent_"], [data-message-author-role])
+  :is(p, h1, h2, h3, h4, h5, h6, ul, ol, li, blockquote, dl, dt, dd, table, caption, th, td, summary):not([class*="bg-token-dropdown-background"] *, .thread-diff-virtualized *, .composer-surface-chrome *) {
+  color: var(--ds-text) !important;
+  text-shadow: none !important;
+}
+
+/* Dark task prose must not inherit electron-light text tokens. Keep resource
+   cards, code syntax, links, and controls outside this correction. */
+html.electron-light.codex-dream-skin[data-dream-shell="dark"]
+  main.main-surface:not(.dream-skin-home-shell) .thread-scroll-container
+  :is([class*="_markdownContent_"], [class*="_markdownText_"], .inline-markdown, [class*="_inlineMarkdown_"], [data-message-author-role]),
+html.electron-light.codex-dream-skin[data-dream-shell="dark"]
+  main.main-surface:not(.dream-skin-home-shell) .thread-scroll-container
+  :is([class*="_markdownContent_"], [data-message-author-role])
+  :is(p, h1, h2, h3, h4, h5, h6, ul, ol, li, blockquote, dl, dt, dd, table, caption, th, td, summary):not([class*="bg-token-dropdown-background"] *, .thread-diff-virtualized *, .composer-surface-chrome *) {
+  color: var(--ds-text) !important;
+  text-shadow: none !important;
 }
 
 html.codex-dream-skin:is([data-dream-task-mode="banner"], [data-dream-art-task-mode="banner"])
   main.main-surface:not(.dream-skin-home-shell)::before {
   inset: 0 0 auto;
   height: clamp(280px, 46vh, 520px);
-  background-position: center top, center top, var(--ds-art-position);
-  background-size: 100% 100%, 100% 100%, cover;
+  background-position: var(--ds-task-background-position);
+  background-size: cover;
+  clip-path: inset(var(--ds-task-banner-clip-top) 0 var(--ds-task-banner-clip-bottom) 0);
 }
 
-html.codex-dream-skin:is([data-dream-task-mode="banner"], [data-dream-art-task-mode="banner"]):is([data-dream-art-wide="true"], [data-dream-art-aspect="wide"], [data-dream-art-aspect="ultrawide"])
-  main.main-surface:not(.dream-skin-home-shell)::before {
-  inset: 0;
-  height: auto;
-  background-position: center, center, var(--ds-art-position);
-  background-size: 100% 100%, 100% 100%, cover;
+html.codex-dream-skin:is([data-dream-task-mode="banner"], [data-dream-art-task-mode="banner"])
+  main.main-surface:not(.dream-skin-home-shell)::after {
+  inset: 0 0 auto;
+  height: clamp(280px, 46vh, 520px);
+  background-position: center top, center top;
+  background-size: 100% 100%, 100% 100%;
 }
 
 html.codex-dream-skin:is([data-dream-task-mode="off"], [data-dream-art-task-mode="off"])
-  main.main-surface:not(.dream-skin-home-shell)::before {
+  main.main-surface:not(.dream-skin-home-shell)::before,
+html.codex-dream-skin:is([data-dream-task-mode="off"], [data-dream-art-task-mode="off"])
+  main.main-surface:not(.dream-skin-home-shell)::after {
   content: none;
 }
 
@@ -560,18 +677,21 @@ html.codex-dream-skin .dream-skin-home {
   isolation: isolate;
   width: calc(100% - 44px) !important;
   max-width: none !important;
-  height: clamp(248px, 31cqw, 376px) !important;
-  min-height: 248px !important;
+  height: auto !important;
+  min-height: 0 !important;
+  aspect-ratio: 28 / 5;
   flex: 0 1 auto !important;
   overflow: visible !important;
   padding: 0 !important;
   border: 1px solid rgb(var(--ds-accent-rgb) / .30) !important;
   border-radius: 22px !important;
   background-color: var(--ds-panel) !important;
-  background-image: var(--dream-skin-art) !important;
+  background-image: var(--dream-skin-home-hero-art, var(--dream-skin-art)) !important;
+  background-origin: border-box !important;
+  background-clip: border-box !important;
   background-repeat: no-repeat !important;
-  background-position: var(--ds-art-position) !important;
-  background-size: cover !important;
+  background-position: var(--ds-home-hero-position) !important;
+  background-size: var(--ds-home-hero-size) !important;
   box-shadow: 0 16px 38px rgb(var(--ds-bg-rgb) / .30) !important;
 }
 
@@ -733,6 +853,7 @@ html.codex-dream-skin:is([data-dream-art-safe="center"], [data-dream-art-safe-ar
   height: 38px;
   display: grid !important;
   place-items: center;
+  justify-content: center !important;
   margin: 0 auto;
   border: 1px solid rgb(var(--ds-accent-rgb) / .24);
   border-radius: 50%;
@@ -749,6 +870,7 @@ html.codex-dream-skin:is([data-dream-art-safe="center"], [data-dream-art-safe-ar
 
 .dream-skin-home .group\/home-suggestions button > span:first-child { justify-content: center !important; }
 .dream-skin-home .group\/home-suggestions button > span:last-child { align-items: center !important; text-align: center !important; }
+.dream-skin-home .group\/home-suggestions button > span:last-child > [id] { color: var(--ds-text) !important; }
 
 html.codex-dream-skin .composer-surface-chrome {
   overflow: visible !important;
@@ -763,14 +885,15 @@ html.codex-dream-skin .composer-surface-chrome::before { content: none !importan
 
 /* A wide image can carry the home screen too. The native hero remains live,
    but the artwork is painted once on the window instead of repeated in a card. */
-html.codex-dream-skin[data-dream-art-wide="true"]:has(main.main-surface.dream-skin-home-shell) body {
-  background-image: var(--dream-skin-art) !important;
-  background-position: var(--ds-art-position) !important;
-  background-size: cover !important;
+html.codex-dream-skin[data-dream-home-background-wide="true"]:has(main.main-surface.dream-skin-home-shell) body,
+html.codex-dream-skin[data-dream-artwork-layout="layered"]:has(main.main-surface.dream-skin-home-shell) body {
+  background-image: var(--dream-skin-home-background-art, var(--dream-skin-art)) !important;
+  background-position: var(--ds-home-background-position) !important;
+  background-size: var(--ds-home-background-size) !important;
   background-repeat: no-repeat !important;
 }
 
-html.codex-dream-skin[data-dream-art-wide="true"]:has(main.main-surface.dream-skin-home-shell)
+html.codex-dream-skin:is([data-dream-home-background-wide="true"], [data-dream-artwork-layout="layered"]):has(main.main-surface.dream-skin-home-shell)
   aside.app-shell-left-panel {
   background: linear-gradient(90deg,
     var(--ds-immersive-sidebar),
@@ -781,12 +904,12 @@ html.codex-dream-skin[data-dream-art-wide="true"]:has(main.main-surface.dream-sk
   backdrop-filter: none !important;
 }
 
-html.codex-dream-skin[data-dream-art-wide="true"]:has(main.main-surface.dream-skin-home-shell)
+html.codex-dream-skin:is([data-dream-home-background-wide="true"], [data-dream-artwork-layout="layered"]):has(main.main-surface.dream-skin-home-shell)
   aside.app-shell-left-panel::after {
   background: transparent !important;
 }
 
-html.codex-dream-skin[data-dream-art-wide="true"] main.main-surface.dream-skin-home-shell {
+html.codex-dream-skin:is([data-dream-home-background-wide="true"], [data-dream-artwork-layout="layered"]) main.main-surface.dream-skin-home-shell {
   background: linear-gradient(90deg,
     var(--ds-immersive-edge),
     var(--ds-immersive-mid) 64%,
@@ -796,7 +919,7 @@ html.codex-dream-skin[data-dream-art-wide="true"] main.main-surface.dream-skin-h
   box-shadow: none !important;
 }
 
-html.codex-dream-skin[data-dream-art-wide="true"] main.main-surface.dream-skin-home-shell
+html.codex-dream-skin:is([data-dream-home-background-wide="true"], [data-dream-artwork-layout="layered"]) main.main-surface.dream-skin-home-shell
   > header.app-header-tint {
   background: transparent !important;
   border-bottom: 0 !important;
@@ -804,21 +927,25 @@ html.codex-dream-skin[data-dream-art-wide="true"] main.main-surface.dream-skin-h
   backdrop-filter: none !important;
 }
 
-html.codex-dream-skin[data-dream-art-wide="true"] main.main-surface
-  > header.app-header-tint {
+html.codex-dream-skin:is([data-dream-home-background-wide="true"], [data-dream-artwork-layout="layered"]):has(main.main-surface.dream-skin-home-shell)
+  main.main-surface.dream-skin-home-shell > header.app-header-tint,
+html.codex-dream-skin:is([data-dream-task-mode="ambient"], [data-dream-art-task-mode="ambient"])[data-dream-task-background-wide="true"]:has(main.main-surface:not(.dream-skin-home-shell))
+  main.main-surface:not(.dream-skin-home-shell) > header.app-header-tint {
   color: var(--ds-text) !important;
   text-shadow:
     0 1px 2px rgb(var(--ds-bg-rgb) / .86),
     0 0 8px rgb(var(--ds-bg-rgb) / .52) !important;
 }
 
-html.codex-dream-skin[data-dream-art-wide="true"] main.main-surface
-  > header.app-header-tint svg {
+html.codex-dream-skin:is([data-dream-home-background-wide="true"], [data-dream-artwork-layout="layered"]):has(main.main-surface.dream-skin-home-shell)
+  main.main-surface.dream-skin-home-shell > header.app-header-tint svg,
+html.codex-dream-skin:is([data-dream-task-mode="ambient"], [data-dream-art-task-mode="ambient"])[data-dream-task-background-wide="true"]:has(main.main-surface:not(.dream-skin-home-shell))
+  main.main-surface:not(.dream-skin-home-shell) > header.app-header-tint svg {
   color: rgb(var(--ds-muted-rgb) / .96) !important;
   filter: drop-shadow(0 1px 2px rgb(var(--ds-bg-rgb) / .72));
 }
 
-html.codex-dream-skin[data-dream-art-wide="true"] main.main-surface.dream-skin-home-shell
+html.codex-dream-skin[data-dream-artwork-layout="legacy"][data-dream-home-background-wide="true"] main.main-surface.dream-skin-home-shell
   .dream-skin-home > div:first-child > div:first-child > div:first-child {
   border: 0 !important;
   border-radius: 0 !important;
@@ -826,12 +953,12 @@ html.codex-dream-skin[data-dream-art-wide="true"] main.main-surface.dream-skin-h
   box-shadow: none !important;
 }
 
-html.codex-dream-skin[data-dream-art-wide="true"] main.main-surface.dream-skin-home-shell
+html.codex-dream-skin[data-dream-artwork-layout="legacy"][data-dream-home-background-wide="true"] main.main-surface.dream-skin-home-shell
   .dream-skin-home > div:first-child > div:first-child > div:first-child::before {
   content: none !important;
 }
 
-html.codex-dream-skin[data-dream-art-wide="true"] main.main-surface.dream-skin-home-shell
+html.codex-dream-skin:is([data-dream-home-background-wide="true"], [data-dream-artwork-layout="layered"]) main.main-surface.dream-skin-home-shell
   .dream-skin-home .group\/home-suggestions button {
   background: rgb(var(--ds-panel-rgb) / .56) !important;
   box-shadow:
@@ -840,7 +967,10 @@ html.codex-dream-skin[data-dream-art-wide="true"] main.main-surface.dream-skin-h
   backdrop-filter: blur(8px) saturate(104%) !important;
 }
 
-html.codex-dream-skin[data-dream-art-wide="true"] .composer-surface-chrome {
+html.codex-dream-skin:is([data-dream-home-background-wide="true"], [data-dream-artwork-layout="layered"]):has(main.main-surface.dream-skin-home-shell)
+  .composer-surface-chrome,
+html.codex-dream-skin:is([data-dream-task-mode="ambient"], [data-dream-art-task-mode="ambient"])[data-dream-task-background-wide="true"]:has(main.main-surface:not(.dream-skin-home-shell))
+  .composer-surface-chrome {
   background: var(--ds-immersive-composer-solid) !important;
   border: 0 !important;
   box-shadow:
@@ -850,7 +980,9 @@ html.codex-dream-skin[data-dream-art-wide="true"] .composer-surface-chrome {
   backdrop-filter: none !important;
 }
 
-html.codex-dream-skin[data-dream-shell="light"][data-dream-art-wide="true"]
+html.codex-dream-skin[data-dream-shell="light"]:is([data-dream-home-background-wide="true"], [data-dream-artwork-layout="layered"]):has(main.main-surface.dream-skin-home-shell)
+  .composer-surface-chrome,
+html.codex-dream-skin[data-dream-shell="light"]:is([data-dream-task-mode="ambient"], [data-dream-art-task-mode="ambient"])[data-dream-task-background-wide="true"]:has(main.main-surface:not(.dream-skin-home-shell))
   .composer-surface-chrome {
   box-shadow:
     0 10px 28px rgb(var(--ds-bg-rgb) / .14),
@@ -893,7 +1025,8 @@ html.codex-dream-skin .dream-skin-home:has(.dream-skin-home-utility)
     inset 0 -1px rgb(var(--ds-muted-rgb) / .18) !important;
 }
 
-html.codex-dream-skin[data-dream-art-wide="true"] .dream-skin-home-utility {
+html.codex-dream-skin:is([data-dream-home-background-wide="true"], [data-dream-artwork-layout="layered"]):has(main.main-surface.dream-skin-home-shell)
+  .dream-skin-home-utility {
   background: var(--ds-immersive-composer-solid) !important;
   box-shadow:
     inset 1px 0 var(--ds-immersive-line),
@@ -902,7 +1035,7 @@ html.codex-dream-skin[data-dream-art-wide="true"] .dream-skin-home-utility {
   backdrop-filter: none !important;
 }
 
-html.codex-dream-skin[data-dream-art-wide="true"]
+html.codex-dream-skin:is([data-dream-home-background-wide="true"], [data-dream-artwork-layout="layered"]):has(main.main-surface.dream-skin-home-shell)
   .dream-skin-home:has(.dream-skin-home-utility) .composer-surface-chrome {
   box-shadow:
     0 10px 30px rgb(var(--ds-bg-rgb) / .20),
@@ -911,13 +1044,27 @@ html.codex-dream-skin[data-dream-art-wide="true"]
     inset 0 -1px var(--ds-immersive-line) !important;
 }
 
-html.codex-dream-skin[data-dream-shell="light"][data-dream-art-wide="true"]
+html.codex-dream-skin[data-dream-shell="light"]:is([data-dream-home-background-wide="true"], [data-dream-artwork-layout="layered"]):has(main.main-surface.dream-skin-home-shell)
   .dream-skin-home-utility {
   box-shadow:
     inset 1px 0 var(--ds-immersive-line),
     inset -1px 0 var(--ds-immersive-line),
     inset 0 1px rgb(var(--ds-panel-rgb) / .72) !important;
   backdrop-filter: blur(8px) saturate(102%) !important;
+}
+
+/* Suspend large artwork while the native split view is being dragged. The
+   renderer restores all three layers once, after the resize debounce. */
+html.codex-dream-skin[data-dream-resizing="true"] {
+  --dream-skin-art: none !important;
+  --dream-skin-home-hero-art: none !important;
+  --dream-skin-home-background-art: none !important;
+  --dream-skin-task-background-art: none !important;
+}
+
+html.codex-dream-skin[data-dream-resizing="true"]
+  main.main-surface:not(.dream-skin-home-shell)::before {
+  display: none !important;
 }
 
 /* Avoid resampling glass surfaces on every frame of a live window resize. */
@@ -930,12 +1077,6 @@ html.codex-dream-skin[data-dream-resizing="true"]
 html.codex-dream-skin[data-dream-resizing="true"]
   .composer-surface-chrome,
 html.codex-dream-skin[data-dream-resizing="true"]
-  .dream-skin-home-utility,
-html.codex-dream-skin[data-dream-resizing="true"][data-dream-art-wide="true"]
-  main.main-surface.dream-skin-home-shell .dream-skin-home .group\/home-suggestions button,
-html.codex-dream-skin[data-dream-resizing="true"][data-dream-shell="light"][data-dream-art-wide="true"]
-  .composer-surface-chrome,
-html.codex-dream-skin[data-dream-resizing="true"][data-dream-shell="light"][data-dream-art-wide="true"]
   .dream-skin-home-utility {
   backdrop-filter: none !important;
 }
@@ -968,17 +1109,17 @@ html.codex-dream-skin .composer-surface-chrome p.placeholder::after {
 
 /* Search routes ship an opaque sticky band and input surface. Keep the
    control legible while allowing the selected image to remain continuous. */
-html.codex-dream-skin:is([data-dream-task-mode="ambient"], [data-dream-art-task-mode="ambient"])[data-dream-art-wide="true"]
+html.codex-dream-skin:is([data-dream-task-mode="ambient"], [data-dream-art-task-mode="ambient"])[data-dream-task-background-wide="true"]
   main.main-surface:not(.dream-skin-home-shell) div.sticky:has(input[type="text"]) {
   background: transparent !important;
 }
 
-html.codex-dream-skin:is([data-dream-task-mode="ambient"], [data-dream-art-task-mode="ambient"])[data-dream-art-wide="true"]
+html.codex-dream-skin:is([data-dream-task-mode="ambient"], [data-dream-art-task-mode="ambient"])[data-dream-task-background-wide="true"]
   main.main-surface:not(.dream-skin-home-shell) div.sticky:has(input[type="text"])::after {
   background: transparent !important;
 }
 
-html.codex-dream-skin:is([data-dream-task-mode="ambient"], [data-dream-art-task-mode="ambient"])[data-dream-art-wide="true"]
+html.codex-dream-skin:is([data-dream-task-mode="ambient"], [data-dream-art-task-mode="ambient"])[data-dream-task-background-wide="true"]
   main.main-surface:not(.dream-skin-home-shell) div.no-drag:has(> input[type="text"]) {
   background: var(--ds-immersive-composer) !important;
   border: 0 !important;
@@ -990,19 +1131,19 @@ html.codex-dream-skin:is([data-dream-task-mode="ambient"], [data-dream-art-task-
 
 /* Pull Requests and similar utility routes wrap their content in a native
    full-size opaque surface. Only clear full-window wrappers, not cards. */
-html.codex-dream-skin:is([data-dream-task-mode="ambient"], [data-dream-art-task-mode="ambient"])[data-dream-art-wide="true"]
+html.codex-dream-skin:is([data-dream-task-mode="ambient"], [data-dream-art-task-mode="ambient"])[data-dream-task-background-wide="true"]
   main.main-surface:not(.dream-skin-home-shell)
   [class~="bg-token-main-surface-primary"][class~="h-full"][class~="w-full"] {
   background: transparent !important;
 }
 
-html.codex-dream-skin[data-dream-art-wide="true"] main.main-surface
-  .app-shell-main-content-frame {
+/* Native main chrome must follow the themed surface regardless of artwork
+   aspect ratio. Codex otherwise exposes light borders and fades on dark art. */
+html.codex-dream-skin main.main-surface .app-shell-main-content-frame {
   border-top: 0 !important;
 }
 
-html.codex-dream-skin[data-dream-art-wide="true"] main.main-surface
-  .app-shell-main-content-top-fade {
+html.codex-dream-skin main.main-surface .app-shell-main-content-top-fade {
   display: none !important;
   background: transparent !important;
 }
@@ -1010,8 +1151,9 @@ html.codex-dream-skin[data-dream-art-wide="true"] main.main-surface
 /* Codex paints a second opaque fade behind the sticky composer. The composer
    already owns its readable surface, so retaining this layer creates a false
    bottom panel and makes the control look duplicated. */
-html.codex-dream-skin[data-dream-art-wide="true"] main.main-surface
-  .thread-scroll-container .bg-gradient-to-t.from-token-main-surface-primary {
+html.codex-dream-skin main.main-surface
+  .thread-scroll-container [data-thread-scroll-footer="true"]
+  .bg-gradient-to-t.from-token-main-surface-primary {
   background: transparent !important;
 }
 
@@ -1048,6 +1190,68 @@ html.codex-dream-skin .ProseMirror {
   caret-color: var(--ds-accent) !important;
 }
 
+/* Codex can retain dark-shell foreground tokens in light task headers. */
+html.codex-dream-skin[data-dream-shell="light"]
+  main.main-surface:not(.dream-skin-home-shell) > header.app-header-tint,
+html.codex-dream-skin[data-dream-shell="light"]
+  main.main-surface:not(.dream-skin-home-shell) > header.app-header-tint
+  :is(h1, h2, h3, [role="heading"], [class*="text-token-foreground"], [class*="text-token-text-primary"])
+  :not(button[class~="bg-token-foreground"] *),
+html.codex-dream-skin[data-dream-shell="light"]
+  main.main-surface:not(.dream-skin-home-shell) > header.app-header-tint
+  button:not([class~="bg-token-foreground"]),
+html.codex-dream-skin[data-dream-shell="light"]
+  main.main-surface:not(.dream-skin-home-shell) > header.app-header-tint
+  button:not([class~="bg-token-foreground"]) * {
+  color: var(--ds-text) !important;
+  text-shadow: none !important;
+}
+
+html.codex-dream-skin[data-dream-shell="light"]
+  main.main-surface:not(.dream-skin-home-shell) > header.app-header-tint
+  :is([class*="text-token-foreground-secondary"], [class*="text-token-foreground-muted"], [class*="text-token-foreground/"], [class*="text-token-text-secondary"], [class*="text-token-text-tertiary"], [class*="text-token-input-placeholder-foreground"])
+  :not(button[class~="bg-token-foreground"] *),
+html.codex-dream-skin[data-dream-shell="light"]
+  main.main-surface:not(.dream-skin-home-shell) > header.app-header-tint
+  svg:not(button[class~="bg-token-foreground"] *) {
+  color: var(--ds-muted) !important;
+  text-shadow: none !important;
+}
+
+/* A forced dark theme needs the inverse correction for native task chrome. */
+html.electron-light.codex-dream-skin[data-dream-shell="dark"]
+  main.main-surface:not(.dream-skin-home-shell) > header.app-header-tint,
+html.electron-light.codex-dream-skin[data-dream-shell="dark"]
+  main.main-surface:not(.dream-skin-home-shell) > header.app-header-tint
+  :is(h1, h2, h3, [role="heading"], [class*="text-token-foreground"], [class*="text-token-text-primary"])
+  :not(button[class~="bg-token-foreground"] *, button[class*="bg-token-bg-fog"] *),
+html.electron-light.codex-dream-skin[data-dream-shell="dark"]
+  main.main-surface:not(.dream-skin-home-shell) > header.app-header-tint
+  button:not([class~="bg-token-foreground"]):not([class*="bg-token-bg-fog"]),
+html.electron-light.codex-dream-skin[data-dream-shell="dark"]
+  main.main-surface:not(.dream-skin-home-shell) > header.app-header-tint
+  button:not([class~="bg-token-foreground"]):not([class*="bg-token-bg-fog"]) * {
+  color: var(--ds-text) !important;
+  text-shadow: none !important;
+}
+
+html.electron-light.codex-dream-skin[data-dream-shell="dark"]
+  main.main-surface:not(.dream-skin-home-shell) > header.app-header-tint
+  :is([class*="text-token-foreground-secondary"], [class*="text-token-foreground-muted"], [class*="text-token-foreground/"], [class*="text-token-text-secondary"], [class*="text-token-text-tertiary"], [class*="text-token-input-placeholder-foreground"])
+  :not(button[class~="bg-token-foreground"] *, button[class*="bg-token-bg-fog"] *),
+html.electron-light.codex-dream-skin[data-dream-shell="dark"]
+  main.main-surface:not(.dream-skin-home-shell) > header.app-header-tint
+  svg:not(button[class~="bg-token-foreground"] *, button[class*="bg-token-bg-fog"] *) {
+  color: var(--ds-muted) !important;
+  text-shadow: none !important;
+}
+
+html.electron-light.codex-dream-skin[data-dream-shell="dark"]
+  main.main-surface:not(.dream-skin-home-shell) > header.app-header-tint
+  button[class*="bg-token-bg-fog"] {
+  color: var(--color-token-foreground) !important;
+}
+
 html.codex-dream-skin button[class~="bg-token-foreground"] {
   background: var(--ds-accent) !important;
   color: var(--ds-on-accent) !important;
@@ -1071,8 +1275,8 @@ html.codex-dream-skin [data-message-author-role] { border-radius: 16px; }
     min-height: 408px !important;
   }
   .dream-skin-home > div:first-child > div:first-child > div:first-child {
-    height: 232px !important;
-    min-height: 232px !important;
+    height: auto !important;
+    min-height: 0 !important;
   }
   .dream-skin-home > div:first-child > div:first-child > div:first-child > div:first-child { padding: 0 26px; }
   .dream-skin-home > div:first-child > div:first-child > div:first-child > div:first-child > div:first-child {
@@ -1082,6 +1286,17 @@ html.codex-dream-skin [data-message-author-role] { border-radius: 16px; }
   .dream-skin-home [data-feature="game-source"]::before { margin-bottom: 7px; font-size: 10px; }
   .dream-skin-home [data-feature="game-source"]::after { margin-top: 9px; font-size: 11px; }
   .dream-skin-home .group\/home-suggestions button { min-height: 112px !important; font-size: 12px !important; }
+}
+
+@media (max-width: 720px) {
+  .dream-skin-home > div:first-child > div:first-child > div:first-child > div:first-child {
+    padding: 0 18px;
+  }
+  .dream-skin-home > div:first-child > div:first-child > div:first-child > div:first-child > div:first-child {
+    width: min(72%, 360px) !important;
+  }
+  .dream-skin-home [data-feature="game-source"] { font-size: 15px !important; }
+  .dream-skin-home [data-feature="game-source"]::after { display: none; }
 }
 
 @media (prefers-reduced-motion: reduce) {

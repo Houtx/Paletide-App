@@ -1,24 +1,46 @@
 {
   "schemaVersion": 1,
   "id": "preset-midnight-aurora",
-  "name": "午夜极光",
+  "name": "轨道星港",
   "brandSubtitle": "PALETIDE",
-  "tagline": "深蓝夜幕里流动的极光，安静又有张力。",
+  "tagline": "从静默星港出发，把想法送入远方。",
   "projectPrefix": "选择项目 · ",
   "projectLabel": "◉  选择项目",
   "statusText": "PALETIDE ACTIVE",
   "quote": "MAKE SOMETHING WONDERFUL",
   "image": "background.jpg",
+  "appearance": "dark",
+  "art": {
+    "safeArea": "left",
+    "taskMode": "ambient"
+  },
+  "artworks": {
+    "homeHero": {
+      "image": "home-hero.jpg",
+      "focusX": 0.72,
+      "focusY": 0.5
+    },
+    "homeBackground": {
+      "image": "background.jpg",
+      "focusX": 0.72,
+      "focusY": 0.5
+    },
+    "taskBackground": {
+      "image": "task-background.jpg",
+      "focusX": 0.72,
+      "focusY": 0.5
+    }
+  },
   "colors": {
-    "background": "#0a0e1a",
-    "panel": "#111a2e",
-    "panelAlt": "#16233f",
-    "accent": "#2de1c2",
-    "accentAlt": "#5cf0d6",
-    "secondary": "#7b6cff",
-    "highlight": "#00d4a0",
-    "text": "#eaf4ff",
-    "muted": "#93a6c4",
-    "line": "rgba(45, 225, 194, .26)"
+    "background": "#090c10",
+    "panel": "#11171c",
+    "panelAlt": "#182129",
+    "accent": "#39c8d6",
+    "accentAlt": "#72dfe7",
+    "secondary": "#e0b85a",
+    "highlight": "#e16b5b",
+    "text": "#edf5f6",
+    "muted": "#98a8ad",
+    "line": "rgba(57, 200, 214, .28)"
   }
 }

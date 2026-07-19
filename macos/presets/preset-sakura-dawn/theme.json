@@ -1,24 +1,46 @@
 {
   "schemaVersion": 1,
   "id": "preset-sakura-dawn",
-  "name": "樱粉晨曦",
+  "name": "环潮远境",
   "brandSubtitle": "PALETIDE",
-  "tagline": "把喜欢的粉色调进工作台，温柔但不刺眼。",
+  "tagline": "越过行星环带，在深空里保持专注。",
   "projectPrefix": "选择项目 · ",
   "projectLabel": "◉  选择项目",
   "statusText": "PALETIDE ACTIVE",
   "quote": "MAKE SOMETHING WONDERFUL",
   "image": "background.jpg",
+  "appearance": "dark",
+  "art": {
+    "safeArea": "left",
+    "taskMode": "ambient"
+  },
+  "artworks": {
+    "homeHero": {
+      "image": "home-hero.jpg",
+      "focusX": 0.72,
+      "focusY": 0.5
+    },
+    "homeBackground": {
+      "image": "background.jpg",
+      "focusX": 0.72,
+      "focusY": 0.5
+    },
+    "taskBackground": {
+      "image": "task-background.jpg",
+      "focusX": 0.72,
+      "focusY": 0.5
+    }
+  },
   "colors": {
-    "background": "#fdf3f5",
-    "panel": "#ffffff",
-    "panelAlt": "#fff5f8",
-    "accent": "#f0607a",
-    "accentAlt": "#f7889c",
-    "secondary": "#f5a3b3",
-    "highlight": "#d84a68",
-    "text": "#3a2a30",
-    "muted": "#9a8288",
-    "line": "rgba(240, 96, 122, .22)"
+    "background": "#111315",
+    "panel": "#191d1e",
+    "panelAlt": "#222829",
+    "accent": "#d6ad62",
+    "accentAlt": "#e7c77e",
+    "secondary": "#4fae9d",
+    "highlight": "#b55151",
+    "text": "#f3f1ea",
+    "muted": "#a5a39b",
+    "line": "rgba(214, 173, 98, .26)"
   }
 }

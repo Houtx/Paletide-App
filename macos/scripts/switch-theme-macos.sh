@@ -53,9 +53,21 @@ THEME_IMAGE="$("$NODE" "$SCRIPT_DIR/stage-theme.mjs" "$SRC" "$stage")" \
 # injector performs the full schema, path, dimensions, and image checks.
 "$NODE" "$INJECTOR" --check-payload --theme-dir "$stage" >/dev/null \
   || fail "Theme pack failed validation: $THEME_ID"
-THEME_BYTES="$(/usr/bin/stat -f '%z' "$stage/$THEME_IMAGE")"
-[ "$THEME_BYTES" -gt 0 ] && [ "$THEME_BYTES" -le 16777216 ] \
-  || fail "Theme image must be non-empty and no larger than 16 MB."
+THEME_IMAGES=()
+THEME_TOTAL_BYTES=0
+for entry in "$stage/"*; do
+  [ -f "$entry" ] || continue
+  [ "$(/usr/bin/basename "$entry")" = "theme.json" ] && continue
+  image_name="$(/usr/bin/basename "$entry")"
+  image_bytes="$(/usr/bin/stat -f '%z' "$entry")"
+  [ "$image_bytes" -gt 0 ] && [ "$image_bytes" -le 16777216 ] \
+    || fail "Theme image must be non-empty and no larger than 16 MB: $image_name"
+  THEME_TOTAL_BYTES=$((THEME_TOTAL_BYTES + image_bytes))
+  [ "$THEME_TOTAL_BYTES" -le 33554432 ] \
+    || fail "Theme images must be no larger than 32 MB in total."
+  THEME_IMAGES+=("$image_name")
+done
+[ "${#THEME_IMAGES[@]}" -gt 0 ] || fail "Theme pack has no staged images."
 /bin/chmod 600 "$stage/"*
 for entry in "$stage/"*; do
   [ -f "$entry" ] || continue
@@ -65,8 +77,19 @@ done
 # theme.json is the commit marker: the watcher never observes a config that
 # references a partially copied image.
 /bin/mv -f "$stage/theme.json" "$THEME_DIR/theme.json"
-/usr/bin/find "$THEME_DIR" -maxdepth 1 -type f \
-  ! -name 'theme.json' ! -name "$THEME_IMAGE" -delete
+for entry in "$THEME_DIR/"*; do
+  [ -f "$entry" ] || continue
+  image_name="$(/usr/bin/basename "$entry")"
+  [ "$image_name" = "theme.json" ] && continue
+  keep_image="false"
+  for current_image in "${THEME_IMAGES[@]}"; do
+    if [ "$image_name" = "$current_image" ]; then
+      keep_image="true"
+      break
+    fi
+  done
+  [ "$keep_image" = "true" ] || /bin/rm -f "$entry"
+done
 /bin/rm -rf "$stage"
 trap - EXIT
 

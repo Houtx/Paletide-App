@@ -47,13 +47,15 @@ struct ImportThemePreviewTest {
     precondition(ThemeTaskMode.ambient.previewStyle(forAspectRatio: ordinaryRatio) == .taskBackground)
     precondition(ThemeTaskMode.ambient.previewStyle(forAspectRatio: wideRatio) == .windowBackground)
     precondition(ThemeTaskMode.banner.previewStyle(forAspectRatio: portraitRatio) == .topBanner)
-    precondition(ThemeTaskMode.banner.previewStyle(forAspectRatio: ordinaryRatio) == .taskBackground)
-    precondition(ThemeTaskMode.banner.previewStyle(forAspectRatio: wideRatio) == .windowBackground)
+    precondition(ThemeTaskMode.banner.previewStyle(forAspectRatio: ordinaryRatio) == .topBanner)
+    precondition(ThemeTaskMode.banner.previewStyle(forAspectRatio: wideRatio) == .topBanner)
+    precondition(ThemeTaskMode.auto.previewStyle(forAspectRatio: ultraWideRatio) == .topBanner)
     precondition(ThemeTaskMode.off.previewStyle(forAspectRatio: ordinaryRatio) == .hidden)
 
     let taskDetails = ThemeTaskMode.allCases.map { $0.detail(forAspectRatio: wideRatio) }
     precondition(taskDetails.allSatisfy { !$0.isEmpty }, "Every task background mode needs help text.")
     precondition(Set(taskDetails).count == ThemeTaskMode.allCases.count, "Task background help must be specific.")
+    precondition(ThemeTaskMode.banner.detail(forAspectRatio: wideRatio).contains("只显示在任务页顶部"))
     precondition(ThemeTaskMode.off.detail(forAspectRatio: wideRatio).contains("首页仍会显示"))
 
     print("PASS: import theme preview semantics match runtime layout modes.")

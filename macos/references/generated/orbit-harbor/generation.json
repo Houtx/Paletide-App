@@ -1,0 +1,26 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-07-18",
+  "tool": "OpenAI built-in imagegen",
+  "referenceImagesUsed": false,
+  "similarityReview": "passed",
+  "source": {
+    "path": "master.png",
+    "sha256": "0922dee59dd47458aae6b958c9b06751fc8e15fef0445bcc090b66ea8c4dee44"
+  },
+  "derivation": "../derive-theme-assets.sh -> preset-midnight-aurora",
+  "promptLines": [
+    "Use case: stylized-concept",
+    "Asset type: Paletide desktop theme master artwork, landscape environmental background",
+    "Primary request: an original compact exploration spacecraft gliding toward a vast orbital harbor above a distant planet, designed from first principles with no resemblance to existing film, game, or aerospace brands",
+    "Scene/backdrop: deep space with restrained star fields, elegant orbital rings, small docking lights, a curved planet horizon, and subtle engineered structures along the far right edge",
+    "Subject: one small original spacecraft and the orbital harbor, both confined mostly to the rightmost 38 percent; spacecraft has a distinctive asymmetric scientific-instrument silhouette, not a fighter and not a famous franchise shape",
+    "Style/medium: cinematic industrial concept art with believable materials, sophisticated desktop-background finish",
+    "Composition/framing: wide 16:10 landscape; full canvas works as a desktop background; left 55 percent and central reading zone are calm near-black negative space with only very faint nebula texture; upper-middle band remains visually complete for a 4.5:1 homepage banner crop; important lights and structures stay away from the center text zone",
+    "Lighting/mood: quiet deep-space blue hour, precise and contemplative, subtle rim light",
+    "Color palette: charcoal black, cool cyan, restrained golden docking lights, a small coral navigation accent; balanced accents without a dominant purple gradient",
+    "Materials/textures: brushed dark metal, distant glass lights, fine atmospheric planet haze",
+    "Constraints: original artwork only; no input-image imitation; no text, logos, watermarks, UI, people, brand marks, flags, insignia, or recognizable spacecraft designs",
+    "Avoid: Star Wars, Star Trek, NASA, SpaceX, anime mecha, fighter jets, giant central spaceship, dense stars behind the left and center UI areas, purple-blue gradient-dominated composition"
+  ]
+}

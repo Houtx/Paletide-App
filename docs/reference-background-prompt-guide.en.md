@@ -1,22 +1,31 @@
-# Paletide Background Generation Guide
+# Paletide Three-Image Theme Asset Guide
 
-This guide creates **pure wallpapers** rendered beneath the native Codex controls. Use an opaque `2560 x 1440`, 16:9 PNG or high-quality JPEG. The output must not contain windows, sidebars, cards, inputs, text, logos, or watermarks.
+This guide covers the three artwork roles used by Paletide 1.6.0+. Every image
+renders beneath native Codex controls and must contain no windows, sidebars,
+cards, inputs, text, logos, or watermarks.
 
 Chinese guide: [`reference-background-prompt-guide.md`](./reference-background-prompt-guide.md)
 
-## Commercial-Safe Baseline: Coral Flow
+## The Three Artwork Roles
 
-The featured built-in theme is `Coral Flow` (`珊瑚流光`). It uses original abstract forms and contains no people, characters, trademarks, or third-party brand elements.
-
-| Asset | Path | Purpose |
+| Role | Release size | Composition |
 |---|---|---|
-| Switchable theme | `macos/presets/preset-romantic-rose/` | Contains `theme.json` and `background.jpg`; ready to install or switch |
-| Safe source art | `docs/images/presets/romantic-rose-source.png` | Pure source image used to produce the release wallpaper |
-| Prompt library | [`background-generation-prompts.md`](./background-generation-prompts.md) | Generates new original abstract or fictional-person backgrounds |
+| Home hero `homeHero` | `2400 x 600` source | Actual target is about `5.6:1` and uses `cover`; keep the focal subject intact in its middle horizontal band |
+| Home background `homeBackground` | `1920 x 1200` (16:10) | Calm left/center area so native home copy remains readable |
+| Task background `taskBackground` | `1920 x 1200` (16:10) | Softer contrast and detail behind conversations, code, and the composer |
 
-`preset-romantic-rose` and `romantic-rose-source.png` are `legacy compatibility` paths retained for existing installations. They do not describe the current artwork. Product UI and promotional copy should use only the display name `Coral Flow` / `珊瑚流光`.
+All three roles can be derived from one larger 16:10 master or authored
+independently. The `2400 x 600` hero is a 4:1 source with crop margin, not an
+equal-ratio match for the roughly 5.6:1 target; `cover` removes part of its top
+and bottom edges. The importer initially fills all roles from the first
+selection; users can replace each one and drag in the proportional preview to
+choose the retained region. This crop is non-destructive and does not rewrite
+the source image.
 
-Other bundled abstract themes live under `macos/presets/preset-*/`. A switchable theme requires `theme.json` and a background image in the same directory. `docs/images/` stores documentation sources; it is not the runtime theme library.
+Current bundled packs live under `macos/presets/preset-*/`; source masters,
+prompts, and derivation records live under `macos/references/generated/`. Each
+pack must include `theme.json`, `home-hero.jpg`, `background.jpg`, and
+`task-background.jpg`.
 
 ## Commercial Asset Rules
 
@@ -40,26 +49,32 @@ Paletide uses `cover`, so different window ratios crop a small amount around the
 | Vertical safe area | `y=16%–72%` | Keep essential detail away from the title bar and composer |
 | Edge protection | At least `8%` | Prevent important content from being cropped |
 
-This is a useful starting configuration for an abstract theme:
+Each image can store an independent focus. This is a useful starting shape:
 
 ```json
 {
   "appearance": "auto",
+  "image": "background.jpg",
   "art": {
     "focusX": 0.72,
     "focusY": 0.45,
     "safeArea": "left",
     "taskMode": "ambient"
+  },
+  "artworks": {
+    "homeHero": { "image": "home-hero.jpg", "focusX": 0.72, "focusY": 0.5 },
+    "homeBackground": { "image": "background.jpg", "focusX": 0.72, "focusY": 0.5 },
+    "taskBackground": { "image": "task-background.jpg", "focusX": 0.72, "focusY": 0.5 }
   }
 }
 ```
 
-## Copy-Ready: Coral Flow Without People
+## Copy-Ready: Generic Abstract Master
 
 ```text
 Use case: premium abstract desktop wallpaper
 Asset type: adaptive application background
-Primary request: Create one original, opaque, edge-to-edge 2560 x 1440 wallpaper. Show only the continuous underlying artwork, with no interface or readable text.
+Primary request: Create one original, opaque, edge-to-edge 2560 x 1600 wallpaper. Show only the continuous underlying artwork, with no interface or readable text.
 
 Scene: a calm contemporary field of flowing coral-red, warm rose, soft cyan, pearl white, and restrained graphite ribbons. Build layered translucent arcs, fine luminous particles, subtle glass-like refractions, and a gentle sense of motion. Keep the artwork elegant, quiet, and suitable for long work sessions.
 
@@ -77,7 +92,7 @@ Avoid: screenshot, software window, title bar, sidebar, navigation, panel, card,
 Replace every bracketed placeholder before use:
 
 ```text
-Create one original, opaque, edge-to-edge 2560 x 1440 desktop wallpaper.
+Create one original, opaque, edge-to-edge 2560 x 1600 desktop wallpaper.
 
 Environment: [season, landscape, architecture, abstract materials, and mood].
 Composition: keep x=0%–52% calm and low-detail for native content. Place the primary focal structure within x=62%–88% and y=16%–72%, at least 8% from every edge. Continue one environment across the full canvas with coherent perspective and no seam.
@@ -93,7 +108,7 @@ Return only the wallpaper. No person, character, interface, readable text, logo,
 People-based themes are appropriate only for user customization or artwork with a complete creation record. Bundled releases should continue to prefer backgrounds without people.
 
 ```text
-Create one original, opaque, edge-to-edge 2560 x 1440 desktop wallpaper featuring one clearly adult fictional person created from scratch.
+Create one original, opaque, edge-to-edge 2560 x 1600 desktop wallpaper featuring one clearly adult fictional person created from scratch.
 
 The person must not resemble any known or supplied individual and must not use a recognizable franchise costume, mascot, trademark, signature accessory, or protected character design. Create an original face, hairstyle, wardrobe, color language, and pose.
 
@@ -104,13 +119,18 @@ Return only the wallpaper. No childlike appearance, duplicate person, malformed 
 
 ## Export And Acceptance
 
-Keep drafts outside release directories. Export an approved image as the theme's `background.jpg` only after it passes these checks:
+Keep drafts outside release directories. Export all three approved theme images
+only after they pass these checks:
 
-- The image is 16:9, preferably `2560 x 1440`, with no transparent gaps.
+- `home-hero.jpg` is a `2400 x 600` source with crop margin and its retained
+  region is checked in the roughly `5.6:1` hero preview; `background.jpg` and
+  `task-background.jpg` are `1920 x 1200`; none has transparent gaps.
 - A zoomed inspection finds no text, logo, watermark, interface remnant, or brand-like shape.
 - Native text and controls remain readable in both light and dark appearances.
-- Essential content survives home and task routes at wide and narrow window sizes.
+- Essential content survives Paletide's home/task previews and all three crop
+  editors at wide and narrow window sizes.
 - Source, generation date, tool, and rights notes are archived.
-- New themes use a unique `preset-<slug>` ID. Never change the `legacy compatibility` ID `preset-romantic-rose`.
+- New themes use a unique `preset-<slug>` ID. Never reuse or rename any of the
+  six existing compatibility IDs.
 
 Before release, run the macOS tests and live switching checks to confirm that users can apply, pause, and restore the official appearance.

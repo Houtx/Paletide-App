@@ -6,6 +6,8 @@ import { fileURLToPath } from "node:url";
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, "..");
 const [mode, ...args] = process.argv.slice(2);
+const MAX_IMAGE_BYTES = 16 * 1024 * 1024;
+const MAX_TOTAL_IMAGE_BYTES = 32 * 1024 * 1024;
 
 function valueFor(name, fallback = "") {
   const index = args.indexOf(`--${name}`);
@@ -38,6 +40,14 @@ function validateUnit(value, name) {
   const parsed = Number(value);
   if (!Number.isFinite(parsed) || parsed < 0 || parsed > 1) {
     throw new Error(`${name} must be a number from 0 to 1.`);
+  }
+  return parsed;
+}
+
+function validateZoom(value, name) {
+  const parsed = Number(value);
+  if (!Number.isFinite(parsed) || parsed < 1 || parsed > 3) {
+    throw new Error(`${name} must be a number from 1 to 3.`);
   }
   return parsed;
 }
@@ -107,21 +117,68 @@ if (mode !== "custom") {
   throw new Error("Usage: write-theme.mjs custom [options] | reset-demo --output-dir <dir>");
 }
 
-const requestedImage = valueFor("image", "background.jpg");
-const image = path.basename(requestedImage);
-if (/\p{Cc}|\u2028|\u2029/u.test(image)) {
-  throw new Error("image must be a single-line filename without control characters.");
-}
-if (image !== requestedImage || image === "." || image === "..") {
-  throw new Error("image must be a filename inside the output directory.");
-}
-if (!/\.(?:png|jpe?g|webp)$/i.test(image)) throw new Error("image must be a PNG, JPEG, or WebP filename.");
 const canonicalOutputDir = await fs.realpath(outputDir);
-const imagePath = await fs.realpath(path.join(canonicalOutputDir, image));
-assertContainedPath(canonicalOutputDir, imagePath, "image");
-const imageStat = await fs.stat(imagePath);
-if (!imageStat.isFile() || imageStat.size < 1 || imageStat.size > 16 * 1024 * 1024) {
-  throw new Error("The prepared theme image must be non-empty and no larger than 16 MB.");
+
+async function validateImage(value, name) {
+  const image = path.basename(value);
+  if (/\p{Cc}|\u2028|\u2029/u.test(image)) {
+    throw new Error(`${name} must be a single-line filename without control characters.`);
+  }
+  if (image !== value || image === "." || image === "..") {
+    throw new Error(`${name} must be a filename inside the output directory.`);
+  }
+  if (!/\.(?:png|jpe?g|webp)$/i.test(image)) {
+    throw new Error(`${name} must be a PNG, JPEG, or WebP filename.`);
+  }
+  const imagePath = await fs.realpath(path.join(canonicalOutputDir, image));
+  assertContainedPath(canonicalOutputDir, imagePath, name);
+  const imageStat = await fs.stat(imagePath);
+  if (!imageStat.isFile() || imageStat.size < 1 || imageStat.size > MAX_IMAGE_BYTES) {
+    throw new Error(`${name} must be non-empty and no larger than 16 MB.`);
+  }
+  return { image, imagePath, size: imageStat.size };
+}
+
+const requestedImage = valueFor("image", "background.jpg");
+const rootImage = await validateImage(requestedImage, "image");
+const image = rootImage.image;
+
+const artworkOptions = [
+  ["homeHero", "home-hero"],
+  ["homeBackground", "home-background"],
+  ["taskBackground", "task-background"],
+];
+const artworks = {};
+for (const [role, option] of artworkOptions) {
+  const hasImage = hasValue(`${option}-image`);
+  const hasFocusX = hasValue(`${option}-focus-x`);
+  const hasFocusY = hasValue(`${option}-focus-y`);
+  const hasZoom = hasValue(`${option}-zoom`);
+  if (!hasImage && (hasFocusX || hasFocusY || hasZoom)) {
+    throw new Error(`${option} crop settings require --${option}-image.`);
+  }
+  if (!hasImage) continue;
+  const validated = await validateImage(valueFor(`${option}-image`), `${option}-image`);
+  artworks[role] = { image: validated.image };
+  if (hasFocusX) artworks[role].focusX = validateUnit(valueFor(`${option}-focus-x`), `${option}-focus-x`);
+  if (hasFocusY) artworks[role].focusY = validateUnit(valueFor(`${option}-focus-y`), `${option}-focus-y`);
+  if (hasZoom) artworks[role].zoom = validateZoom(valueFor(`${option}-zoom`), `${option}-zoom`);
+}
+if (Object.keys(artworks).length && !artworks.homeBackground) {
+  throw new Error("Layered themes require --home-background-image for the legacy root image fallback.");
+}
+if (artworks.homeBackground && image !== artworks.homeBackground.image) {
+  throw new Error("image must match home-background-image for a layered theme.");
+}
+
+const uniqueImages = new Map([[rootImage.imagePath, rootImage.size]]);
+for (const artwork of Object.values(artworks)) {
+  const validated = await validateImage(artwork.image, `${artwork.image} artwork`);
+  uniqueImages.set(validated.imagePath, validated.size);
+}
+const totalImageBytes = [...uniqueImages.values()].reduce((total, size) => total + size, 0);
+if (totalImageBytes > MAX_TOTAL_IMAGE_BYTES) {
+  throw new Error("Prepared theme images must be no larger than 32 MB in total.");
 }
 
 const name = validateText(valueFor("name", "我的 Paletide 主题"), "name", 80, "我的 Paletide 主题");
@@ -173,6 +230,7 @@ const custom = {
 
 if (focusX !== null) custom.art.focusX = focusX;
 if (focusY !== null) custom.art.focusY = focusY;
+if (Object.keys(artworks).length) custom.artworks = artworks;
 if (Object.keys(explicitColors).length) custom.colors = explicitColors;
 
 await atomicWrite(themePath, `${JSON.stringify(custom, null, 2)}\n`);

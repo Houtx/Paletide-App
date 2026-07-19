@@ -1,0 +1,26 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-07-18",
+  "tool": "OpenAI built-in imagegen",
+  "referenceImagesUsed": false,
+  "similarityReview": "passed",
+  "source": {
+    "path": "master.png",
+    "sha256": "9f8d2acfa3b4e596e8ae0dcd7e7b702ce98636e5617bbff475b078b4fc4c1cfe"
+  },
+  "derivation": "../derive-theme-assets.sh -> preset-forest-mist",
+  "promptLines": [
+    "Use case: stylized-concept",
+    "Asset type: Paletide desktop theme master artwork, landscape environmental background",
+    "Primary request: an original tranquil deep-sea archive garden with a few delicate translucent comb jellies drifting above dark coral terraces and tiny bioluminescent plankton",
+    "Scene/backdrop: imaginary deep-ocean canyon, layered water depth, subtle rock shelves, sparse soft particles, no built structures or fantasy city",
+    "Subject: three small original comb jellies and the brightest coral details confined to the rightmost 35 percent; their tentacles remain short and never cross the central reading zone",
+    "Style/medium: refined cinematic underwater concept art, naturalistic marine forms with painterly polish, sophisticated desktop wallpaper",
+    "Composition/framing: wide 16:10 landscape; full canvas works as a dark desktop background; left 58 percent and center are calm low-contrast deep water with a gentle light falloff; upper-middle band remains complete for a 4.5:1 homepage banner crop; edge details frame rather than fill the UI area",
+    "Lighting/mood: meditative midnight ocean, subtle shafts from far above, quiet bioluminescence",
+    "Color palette: ink black-green, deep teal, luminous mint, restrained amber, tiny coral-pink accents; varied but not neon-dominated",
+    "Materials/textures: translucent marine membranes, matte rock, fine suspended particles, soft caustic light",
+    "Constraints: original artwork only; no input-image imitation; no text, logos, watermarks, UI, people, submarines, branded objects, recognizable fictional creatures, or third-party marks",
+    "Avoid: dense jellyfish swarm, long tentacles across center, bright cyan everywhere, cyberpunk neon, aquarium photography look, busy particles behind left and center UI areas"
+  ]
+}

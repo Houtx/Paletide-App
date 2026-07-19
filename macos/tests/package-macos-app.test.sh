@@ -3,6 +3,16 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd -P)"
+NODE="${NODE:-}"
+if [ -z "$NODE" ] || [ ! -x "$NODE" ]; then
+  for candidate in \
+    "/Applications/ChatGPT.app/Contents/Resources/cua_node/bin/node" \
+    "/Applications/Codex.app/Contents/Resources/cua_node/bin/node" \
+    "$(/usr/bin/which node 2>/dev/null || true)"; do
+    if [ -n "$candidate" ] && [ -x "$candidate" ]; then NODE="$candidate"; break; fi
+  done
+fi
+[ -x "$NODE" ] || { printf 'Node.js is required to verify packaged assets.\n' >&2; exit 1; }
 TMP="$(/usr/bin/mktemp -d /tmp/paletide-package-test.XXXXXX)"
 APP="$TMP/Paletide.app"
 ZIP="$TMP/Paletide.zip"
@@ -67,14 +77,24 @@ do
     fail "layout contract is missing: $contract"
 done
 
-/bin/mkdir -p "$APP/Contents"
+/bin/mkdir -p "$APP/Contents/Resources/engine/references"
 /usr/bin/printf 'fixture app\n' > "$APP/Contents/Info.plist"
+/usr/bin/ditto "$ROOT/presets" "$APP/Contents/Resources/engine/presets"
+/bin/cp \
+  "$ROOT/ASSET_MANIFEST.json" \
+  "$ROOT/ASSET_LICENSES.md" \
+  "$APP/Contents/Resources/engine/"
+/bin/cp \
+  "$ROOT/references/asset-provenance.md" \
+  "$APP/Contents/Resources/engine/references/asset-provenance.md"
 
 "$ROOT/scripts/package-macos-app.sh" "$APP" "$ZIP" >/dev/null
 /bin/mkdir -p "$TMP/zip"
 /usr/bin/ditto -x -k "$ZIP" "$TMP/zip"
 ZIP_ROOT="$TMP/zip/Paletide"
 [ -d "$ZIP_ROOT/Paletide.app/Contents" ] || fail 'ZIP app bundle is missing'
+"$NODE" "$ROOT/tests/packaged-assets.test.mjs" \
+  "$ZIP_ROOT/Paletide.app/Contents/Resources/engine" >/dev/null
 EXPECTED_ZIP="$(
   /usr/bin/printf '%s\n' \
     'ASSET_LICENSES.md' \
@@ -131,13 +151,18 @@ EXPECTED_DMG="$(
 
 EXPECTED_INFO="$(
   /usr/bin/printf '%s\n' \
+    'ASSET_MANIFEST.json' \
     'ASSET_LICENSES.md' \
     'THIRD_PARTY_NOTICES.md' \
+    'references' \
     '使用说明.txt' \
     '隐私与本地处理.md' | LC_ALL=C /usr/bin/sort
 )"
 [ "$(visible_items "$DMG_MOUNT/使用说明与许可")" = "$EXPECTED_INFO" ] || \
   fail 'DMG info folder is incomplete'
+"$NODE" "$ROOT/tests/packaged-assets.test.mjs" \
+  "$DMG_MOUNT/Paletide.app/Contents/Resources/engine" \
+  "$DMG_MOUNT/使用说明与许可" >/dev/null
 
 DISK_INFO="$TMP/disk-info.plist"
 /usr/sbin/diskutil info -plist "$DMG_MOUNT" > "$DISK_INFO"

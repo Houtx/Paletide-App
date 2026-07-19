@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  一张图，一种心情 · 写代码，也要有氛围感
+  三幅画面，一种心情 · 写代码，也要有氛围感
 </p>
 
 <p align="center">
@@ -19,9 +19,9 @@
 
 ## 内置主题
 
-正式包内置 6 套无人物、无第三方商标的主题：原创生成主题 **珊瑚流光 / Coral Flow**，以及 **午夜极光、樱粉晨曦、琥珀黄昏、森野薄雾、赛博霓虹** 5 套确定性程序化主题。`preset-romantic-rose` 是为旧版本保留的 `legacy compatibility` 内部 ID，对外显示名已统一为「珊瑚流光」。
+正式 macOS 包内置 6 套无人像、无现成角色形象、无第三方商标的三图主题：**云窝小獭、轨道星港、环潮远境、雾杉晨谷、深海流萤、纸境工坊**，分别覆盖可爱动物、科技飞船、行星、风景、深海和纸艺类别。六个既有 `preset-*` 内部 ID 仅为旧版本原位升级保留，不代表当前主题名。
 
-珊瑚流光是为本项目生成的原创抽象背景，另外 5 套由仓库内的确定性脚本生成；均不包含真人、角色形象或第三方 Logo。每个随包视觉文件的来源、用途、SHA-256、许可和商用审核结果都记录在 [`macos/ASSET_MANIFEST.json`](./macos/ASSET_MANIFEST.json)，人类可读的授权说明见 [`macos/ASSET_LICENSES.md`](./macos/ASSET_LICENSES.md) 与 [`macos/references/asset-provenance.md`](./macos/references/asset-provenance.md)。
+每套包含首页顶部窗口图、首页背景图和任务页背景图。共 18 张图都是为 Paletide 生成的原创素材，未使用参考图输入；来源、用途、SHA-256、许可和商用审核结果记录在 [`macos/ASSET_MANIFEST.json`](./macos/ASSET_MANIFEST.json)，人类可读的授权说明见 [`macos/ASSET_LICENSES.md`](./macos/ASSET_LICENSES.md) 与 [`macos/references/asset-provenance.md`](./macos/references/asset-provenance.md)。
 
 从仓库安装并一键切换（macOS）。下面的脚本名和引擎目录为旧版本升级保留的 `legacy compatibility` 路径：
 
@@ -32,20 +32,21 @@ cd macos
   --id preset-romantic-rose
 ```
 
-Windows 使用本地主题仓库与系统托盘，并会预置同一套「珊瑚流光」。首次从仓库使用以下 `legacy compatibility` 脚本：
+Windows 使用本地主题仓库与系统托盘；当前兼容实现继续使用单图主题，未包含 macOS 1.6.0 的三图编辑器。首次从仓库使用以下 `legacy compatibility` 脚本：
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\windows\scripts\install-dream-skin.ps1
 powershell -ExecutionPolicy Bypass -File .\windows\scripts\start-dream-skin.ps1
 ```
 
-启动后可直接从「已保存主题 → 珊瑚流光」切换；不需要跨目录手动导入。托盘里的「更换背景图」仍可导入你自己的纯背景，保存后继续一键切换。用户导入的图片只保存在本机，不会被加入内置素材清单；公开分发自定义主题前，仍需由用户确认相应版权、肖像权和商标权。
+macOS 中选择一张图后，Paletide 会先把它填入三个画面位，用户可以再分别替换；每个画面位都有实时比例裁切预览，可直接拖动调整显示区域。用户图片只保存在本机，不会被加入内置素材清单；公开分发自定义主题前，仍需由用户确认相应版权、肖像权和商标权。
 
 ## 它能做什么
 
 - **真·可交互**：侧栏、建议卡、项目选择、输入框都是原生控件，不是整窗假截图贴上去
-- **真背景层**：一张 16:9 纯壁纸连续铺满整窗，首页突出氛围，任务页自动降低干扰
-- **可换图**：换一张喜欢的纯背景，自适应焦点、安全区和配色后变成你的主题
+- **三层画面**：首页顶部窗口图、首页背景图和任务页背景图各司其职，保留原生控件交互
+- **所见即所得**：导入时可切换首页/任务页预览，并在实时比例裁切区里拖动每张图的焦点
+- **向后兼容**：旧的单图主题无需重做，会自动用同一张图填充三个画面位
 - **可存主题**：macOS 原生应用与 Windows 系统托盘都能保存/切换本地主题
 - **小白界面**：macOS 提供原生主题库、图片导入、运行状态与一键恢复，不需要终端
 - **可恢复**：一键还原官方外观

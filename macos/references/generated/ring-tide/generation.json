@@ -1,0 +1,26 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-07-18",
+  "tool": "OpenAI built-in imagegen",
+  "referenceImagesUsed": false,
+  "similarityReview": "passed",
+  "source": {
+    "path": "master.png",
+    "sha256": "f8ac712bd960d766dcea30774c6d17bcb92970fa754976cb6e7830aed854dbf9"
+  },
+  "derivation": "../derive-theme-assets.sh -> preset-sakura-dawn",
+  "promptLines": [
+    "Use case: stylized-concept",
+    "Asset type: Paletide desktop theme master artwork, landscape environmental background",
+    "Primary request: an original ringed exoplanet seen from a quiet moon observatory, with an unusual translucent mineral ring and a thin turquoise atmospheric arc",
+    "Scene/backdrop: deep interplanetary space, a low rocky moon ridge along the bottom-right, sparse fine stars, one distant tiny moon",
+    "Subject: the ringed exoplanet occupies the rightmost 34 percent; its sweeping ring stays mostly along the right edge and does not cross the central reading zone",
+    "Style/medium: high-end astronomical concept art with scientific plausibility and subtle painterly texture, polished desktop wallpaper",
+    "Composition/framing: wide 16:10 landscape; preserve calm, low-contrast negative space across the left 58 percent and center for UI; upper-middle horizontal band must form a strong 4.5:1 banner crop with the planet still visible on the right; full canvas works as a desktop background",
+    "Lighting/mood: silent, majestic, contemplative; gentle backlight and restrained glow",
+    "Color palette: near-black graphite, warm mineral gold, muted turquoise atmosphere, a small dusty-red accent, soft ivory starlight; no dominant purple palette",
+    "Materials/textures: fine mineral ring particles, softly eroded moon rock, delicate atmospheric haze",
+    "Constraints: original artwork only; no input-image imitation; no text, logos, watermarks, UI, people, telescopes with branded designs, recognizable fictional planets, or third-party marks",
+    "Avoid: Saturn copy, oversized centered planet, colorful fantasy nebula, dense star field, purple-blue gradient domination, bright details behind left and center UI areas"
+  ]
+}

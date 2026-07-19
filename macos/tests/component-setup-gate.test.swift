@@ -12,7 +12,7 @@ struct ComponentSetupGateTests {
     let ready = ComponentSetupState(
       isInstalled: true,
       needsSetup: false,
-      installedVersion: "1.5.2"
+      installedVersion: "1.6.5"
     )
     let install = ComponentSetupState(
       isInstalled: false,
@@ -40,6 +40,9 @@ struct ComponentSetupGateTests {
     precondition(install.promptTitle == "请先安装主题组件")
     precondition(repair.promptTitle == "请先修复主题组件")
     precondition(update.promptTitle == "请先更新主题组件")
+    precondition(install.bannerMessage.contains("安装"))
+    precondition(repair.bannerMessage.contains("修复"))
+    precondition(update.bannerMessage.contains("更新"))
     precondition([install, repair, update].allSatisfy {
       $0.promptMessage.contains("完成后") && $0.promptMessage.contains("再次执行")
     })

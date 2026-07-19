@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-07-18",
+  "tool": "OpenAI built-in imagegen",
+  "referenceImagesUsed": false,
+  "similarityReview": "passed",
+  "source": {
+    "path": "master.png",
+    "sha256": "e2ce9e9dd02e73b98fba1e902b55d1af0a15e100d78cb0ebdb9f7edcdef2ca10"
+  },
+  "derivation": "../derive-theme-assets.sh -> preset-romantic-rose",
+  "promptLines": [
+    "Use case: stylized-concept",
+    "Asset type: Paletide desktop theme master artwork, landscape environmental background",
+    "Primary request: an original tiny river otter resting in a soft moss-and-fern nest beside a quiet woodland stream at early dawn, gentle and endearing but not based on any existing character",
+    "Scene/backdrop: misty woodland nook with rounded river stones, small ferns, subtle water ripples and soft cloudlike morning haze",
+    "Subject: one original natural-looking cute river otter, small in frame, placed entirely within the rightmost 32 percent of the canvas; no clothing, accessories, props, mascot styling, or human traits",
+    "Style/medium: refined storybook gouache illustration with tactile paper texture, sophisticated enough for a desktop productivity theme",
+    "Composition/framing: wide 16:10 landscape; the full canvas must work as a desktop background; preserve a clean low-detail negative-space region across the left 55 percent and center for readable UI; make the upper-middle horizontal band visually complete so it can also be cropped to a 4.5:1 homepage banner without losing the otter; environmental details stay mostly along the right and lower edges",
+    "Lighting/mood: luminous calm dawn, soft diffused light, cozy and focused",
+    "Color palette: warm ivory, fresh moss green, muted coral accents, cool stream blue; balanced multi-color palette",
+    "Constraints: original artwork only; no input-image imitation; no text, typography, logos, watermarks, UI, frames, people, famous places, branded products, recognizable characters, or third-party marks",
+    "Avoid: capybara, hot springs, citrus fruit, anime mascot proportions, overly beige monochrome, busy detail behind the left and center UI areas"
+  ]
+}

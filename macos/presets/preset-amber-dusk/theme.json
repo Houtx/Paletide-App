@@ -1,24 +1,46 @@
 {
   "schemaVersion": 1,
   "id": "preset-amber-dusk",
-  "name": "琥珀黄昏",
+  "name": "雾杉晨谷",
   "brandSubtitle": "PALETIDE",
-  "tagline": "暖金色的黄昏光，适合长时间的深夜编码。",
+  "tagline": "晨雾穿过杉林，让工作台安静呼吸。",
   "projectPrefix": "选择项目 · ",
   "projectLabel": "◉  选择项目",
   "statusText": "PALETIDE ACTIVE",
   "quote": "MAKE SOMETHING WONDERFUL",
   "image": "background.jpg",
+  "appearance": "light",
+  "art": {
+    "safeArea": "left",
+    "taskMode": "ambient"
+  },
+  "artworks": {
+    "homeHero": {
+      "image": "home-hero.jpg",
+      "focusX": 0.72,
+      "focusY": 0.5
+    },
+    "homeBackground": {
+      "image": "background.jpg",
+      "focusX": 0.72,
+      "focusY": 0.5
+    },
+    "taskBackground": {
+      "image": "task-background.jpg",
+      "focusX": 0.72,
+      "focusY": 0.5
+    }
+  },
   "colors": {
-    "background": "#17110c",
-    "panel": "#241a12",
-    "panelAlt": "#31241a",
-    "accent": "#ffb347",
-    "accentAlt": "#ffc772",
-    "secondary": "#ff8a5c",
-    "highlight": "#ffd27a",
-    "text": "#fff3e6",
-    "muted": "#c4a888",
-    "line": "rgba(255, 179, 71, .26)"
+    "background": "#eef0ec",
+    "panel": "#fafbf7",
+    "panelAlt": "#e4eae4",
+    "accent": "#3f6e58",
+    "accentAlt": "#5c8872",
+    "secondary": "#b78a3e",
+    "highlight": "#3c7185",
+    "text": "#26302b",
+    "muted": "#6c7770",
+    "line": "rgba(63, 110, 88, .23)"
   }
 }

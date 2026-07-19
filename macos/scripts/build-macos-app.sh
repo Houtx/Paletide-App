@@ -60,6 +60,10 @@ for entry in \
   [ -e "$ROOT/$entry" ] || continue
   /usr/bin/ditto "$ROOT/$entry" "$RESOURCES/engine/$entry"
 done
+/bin/mkdir -p "$RESOURCES/engine/references"
+/usr/bin/ditto \
+  "$ROOT/references/asset-provenance.md" \
+  "$RESOURCES/engine/references/asset-provenance.md"
 /bin/rm -f \
   "$RESOURCES/engine/scripts/build-macos-app.sh" \
   "$RESOURCES/engine/scripts/build-client-release.sh" \

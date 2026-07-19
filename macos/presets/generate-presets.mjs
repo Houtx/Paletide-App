@@ -4,18 +4,25 @@ import zlib from "node:zlib";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
-// Deterministic, dependency-free preset generator.
-// Produces abstract gradient/aurora backgrounds (no photos, no likeness, no
-// third-party IP) plus a matching theme.json for each bundled preset. Re-running
-// it yields byte-identical output, so committed assets stay diff-stable.
+// Legacy deterministic preset generator. The bundled presets now use reviewed
+// three-image artwork packs, so this tool is disabled by default: running it
+// would replace five current home backgrounds and their theme metadata with the
+// pre-layered abstract fixtures. Keep it only for deliberate legacy recovery.
 //
-//   node macos/presets/generate-presets.mjs
+//   PALETIDE_ALLOW_LEGACY_PRESET_OVERWRITE=1 node macos/presets/generate-presets.mjs
 //
-// Add a preset by appending to PRESETS below and re-running.
+// Do not add current shipping presets here; new releases use reviewed artwork packs.
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const WIDTH = 1920;
 const HEIGHT = 1200;
+
+if (process.env.PALETIDE_ALLOW_LEGACY_PRESET_OVERWRITE !== "1") {
+  throw new Error(
+    "Legacy preset generation is disabled because it overwrites current layered artwork. "
+    + "Set PALETIDE_ALLOW_LEGACY_PRESET_OVERWRITE=1 only for intentional legacy recovery.",
+  );
+}
 
 // ---- tiny PNG encoder (RGB, filter 0, zlib IDAT) ----------------------------
 

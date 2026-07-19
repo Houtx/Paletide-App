@@ -218,6 +218,14 @@ final class EngineController {
     activeThemeURL = stateRootURL.appendingPathComponent("theme", isDirectory: true)
   }
 
+  init(bundledEngineURL: URL, installedEngineURL: URL, stateRootURL: URL) {
+    self.bundledEngineURL = bundledEngineURL
+    self.installedEngineURL = installedEngineURL
+    self.stateRootURL = stateRootURL
+    themesURL = stateRootURL.appendingPathComponent("themes", isDirectory: true)
+    activeThemeURL = stateRootURL.appendingPathComponent("theme", isDirectory: true)
+  }
+
   var bundledVersion: String {
     readVersion(at: bundledEngineURL) ?? ""
   }
@@ -303,14 +311,17 @@ final class EngineController {
   }
 
   func themes() -> [ThemeItem] {
-    let root = fileManager.fileExists(atPath: themesURL.path)
-      ? themesURL
-      : bundledEngineURL.appendingPathComponent("presets", isDirectory: true)
-    let directories = (try? fileManager.contentsOfDirectory(
-      at: root,
-      includingPropertiesForKeys: [.isDirectoryKey, .contentModificationDateKey],
-      options: [.skipsHiddenFiles]
-    )) ?? []
+    let localThemes = loadThemes(at: themesURL)
+    let bundledPresets = loadThemes(
+      at: bundledEngineURL.appendingPathComponent("presets", isDirectory: true)
+    ).filter(\.isBuiltIn)
+
+    var themesByLibraryID = Dictionary(
+      uniqueKeysWithValues: localThemes.map { ($0.libraryID, $0) }
+    )
+    for preset in bundledPresets {
+      themesByLibraryID[preset.libraryID] = preset
+    }
 
     let preferredOrder = [
       "preset-romantic-rose",
@@ -322,7 +333,7 @@ final class EngineController {
     ]
     let order = Dictionary(uniqueKeysWithValues: preferredOrder.enumerated().map { ($1, $0) })
 
-    return directories.compactMap(loadTheme)
+    return Array(themesByLibraryID.values)
       .sorted { left, right in
         if left.isBuiltIn != right.isBuiltIn { return left.isBuiltIn }
         if left.isBuiltIn {
@@ -352,21 +363,19 @@ final class EngineController {
     try requireSuccess(result, operation: "应用主题")
   }
 
-  func importTheme(imageURL: URL, options: ThemeImportOptions) async throws {
+  func importTheme(options: ThemeImportOptions) async throws {
     let script = installedScript("load-image-theme-macos.sh")
     var arguments = [
       script.path,
-      "--file", imageURL.path,
+      "--file", options.artworks.homeBackground.imageURL.path,
       "--name", options.name,
       "--appearance", options.appearance.rawValue,
       "--safe-area", options.safeArea.rawValue,
       "--task-mode", options.taskMode.rawValue,
     ]
-    if let focusX = options.focusX {
-      arguments.append(contentsOf: ["--focus-x", String(format: "%.4f", focusX)])
-    }
-    if let focusY = options.focusY {
-      arguments.append(contentsOf: ["--focus-y", String(format: "%.4f", focusY)])
+    for role in ThemeArtworkRole.allCases {
+      let artwork = options.artworks.artwork(for: role)
+      arguments.append(contentsOf: artwork.commandLineArguments(for: role))
     }
     let result = try await commandRunner.run(
       executableURL: URL(fileURLWithPath: "/bin/bash"),
@@ -504,6 +513,15 @@ final class EngineController {
     return value.trimmingCharacters(in: .whitespacesAndNewlines)
   }
 
+  private func loadThemes(at root: URL) -> [ThemeItem] {
+    let directories = (try? fileManager.contentsOfDirectory(
+      at: root,
+      includingPropertiesForKeys: [.isDirectoryKey, .contentModificationDateKey],
+      options: [.skipsHiddenFiles]
+    )) ?? []
+    return directories.compactMap(loadTheme)
+  }
+
   private func loadTheme(directoryURL: URL) -> ThemeItem? {
     guard (try? directoryURL.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true else { return nil }
     let metadataURL = directoryURL.appendingPathComponent("theme.json")
@@ -515,18 +533,31 @@ final class EngineController {
     else { return nil }
 
     let resolvedDirectory = directoryURL.resolvingSymlinksInPath().standardizedFileURL
-    let imageURL = directoryURL.appendingPathComponent(metadata.image)
-      .resolvingSymlinksInPath().standardizedFileURL
-    guard imageURL.deletingLastPathComponent() == resolvedDirectory,
-      fileManager.fileExists(atPath: imageURL.path)
-    else { return nil }
+    func imageURL(named name: String) -> URL? {
+      guard !name.isEmpty, name == URL(fileURLWithPath: name).lastPathComponent else { return nil }
+      let candidate = directoryURL.appendingPathComponent(name)
+        .resolvingSymlinksInPath().standardizedFileURL
+      guard candidate.deletingLastPathComponent() == resolvedDirectory,
+        fileManager.fileExists(atPath: candidate.path)
+      else { return nil }
+      return candidate
+    }
+    guard let fallbackImageURL = imageURL(named: metadata.image) else { return nil }
+    let backgroundArtwork = metadata.artwork(for: .homeBackground)
+    let backgroundImageURL = imageURL(named: backgroundArtwork.image)
+    let previewImageURL = backgroundImageURL ?? fallbackImageURL
+    let previewFocus = backgroundImageURL == nil
+      ? ThemePreviewFocus(x: metadata.art?.focusX ?? 0.5, y: metadata.art?.focusY ?? 0.5)
+      : ThemePreviewFocus(x: backgroundArtwork.focusX ?? 0.5, y: backgroundArtwork.focusY ?? 0.5)
     let resourceValues = try? metadataURL.resourceValues(forKeys: [.contentModificationDateKey])
     let modifiedAt = resourceValues?.contentModificationDate ?? .distantPast
     return ThemeItem(
       libraryID: directoryURL.lastPathComponent,
       metadata: metadata,
       directoryURL: directoryURL,
-      imageURL: imageURL,
+      imageURL: previewImageURL,
+      previewFocus: previewFocus,
+      previewZoom: backgroundArtwork.zoom ?? ThemeArtworkZoom.defaultValue,
       modifiedAt: modifiedAt
     )
   }

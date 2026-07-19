@@ -1,24 +1,46 @@
 {
   "schemaVersion": 1,
   "id": "preset-cyber-neon",
-  "name": "赛博霓虹",
+  "name": "纸境工坊",
   "brandSubtitle": "PALETIDE",
-  "tagline": "近黑底色上的品红与青，高对比的赛博感。",
+  "tagline": "把颜色折进纸面，让灵感清晰展开。",
   "projectPrefix": "选择项目 · ",
   "projectLabel": "◉  选择项目",
   "statusText": "PALETIDE ACTIVE",
   "quote": "MAKE SOMETHING WONDERFUL",
   "image": "background.jpg",
+  "appearance": "light",
+  "art": {
+    "safeArea": "left",
+    "taskMode": "ambient"
+  },
+  "artworks": {
+    "homeHero": {
+      "image": "home-hero.jpg",
+      "focusX": 0.72,
+      "focusY": 0.5
+    },
+    "homeBackground": {
+      "image": "background.jpg",
+      "focusX": 0.72,
+      "focusY": 0.5
+    },
+    "taskBackground": {
+      "image": "task-background.jpg",
+      "focusX": 0.72,
+      "focusY": 0.5
+    }
+  },
   "colors": {
-    "background": "#07070d",
-    "panel": "#12101f",
-    "panelAlt": "#1a1630",
-    "accent": "#16e0ff",
-    "accentAlt": "#5eeaff",
-    "secondary": "#ff2d95",
-    "highlight": "#b14dff",
-    "text": "#eafcff",
-    "muted": "#8f93b8",
-    "line": "rgba(22, 224, 255, .26)"
+    "background": "#f3f4f7",
+    "panel": "#ffffff",
+    "panelAlt": "#fff3c4",
+    "accent": "#365bcb",
+    "accentAlt": "#5677d8",
+    "secondary": "#d9553f",
+    "highlight": "#278168",
+    "text": "#242833",
+    "muted": "#6e7480",
+    "line": "rgba(54, 91, 203, .22)"
   }
 }

@@ -9,6 +9,7 @@ if (!sourceDirArg || !stageDirArg) {
 
 const MAX_CONFIG_BYTES = 1024 * 1024;
 const MAX_IMAGE_BYTES = 16 * 1024 * 1024;
+const MAX_TOTAL_IMAGE_BYTES = 32 * 1024 * 1024;
 const OPEN_FLAGS = fsConstants.O_RDONLY | (fsConstants.O_NOFOLLOW ?? 0);
 
 function assertContained(rootPath, candidatePath, label) {
@@ -84,31 +85,59 @@ async function main() {
   if (theme?.schemaVersion !== 1 || typeof theme.image !== "string" || !theme.image) {
     throw new Error("Theme config has an unsupported schema or image field");
   }
-  if (path.basename(theme.image) !== theme.image) {
-    throw new Error("Theme image must stay inside its theme directory");
+  if (theme.artworks !== undefined && (
+    !theme.artworks || typeof theme.artworks !== "object" || Array.isArray(theme.artworks)
+  )) {
+    throw new Error("Theme artworks must be an object");
   }
-  if (theme.image === "theme.json") {
-    throw new Error("Theme image must not replace theme.json");
+  const imageNames = [theme.image];
+  for (const role of ["homeHero", "homeBackground", "taskBackground"]) {
+    const artwork = theme.artworks?.[role];
+    if (artwork === undefined) continue;
+    if (!artwork || typeof artwork !== "object" || Array.isArray(artwork)
+      || typeof artwork.image !== "string" || !artwork.image) {
+      throw new Error(`Theme artwork ${role} has an invalid image field`);
+    }
+    imageNames.push(artwork.image);
   }
-  if (/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/u.test(theme.image)) {
-    throw new Error("Theme image contains control characters");
+  const uniqueImageNames = [...new Set(imageNames)];
+  const images = [];
+  let totalImageBytes = 0;
+  for (const imageName of uniqueImageNames) {
+    if (path.basename(imageName) !== imageName) {
+      throw new Error("Theme image must stay inside its theme directory");
+    }
+    if (imageName === "theme.json") {
+      throw new Error("Theme image must not replace theme.json");
+    }
+    if (/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/u.test(imageName)) {
+      throw new Error("Theme image contains control characters");
+    }
+    const imagePath = path.resolve(sourceRoot, imageName);
+    assertContained(sourceRoot, imagePath, "Theme image");
+    const image = await readStableFile(imagePath, `Theme image ${imageName}`, MAX_IMAGE_BYTES);
+    if (image.bytes.length < 1) throw new Error("Theme image is empty");
+    totalImageBytes += image.bytes.length;
+    if (totalImageBytes > MAX_TOTAL_IMAGE_BYTES) {
+      throw new Error("Theme images are larger than 33554432 bytes in total");
+    }
+    images.push({ name: imageName, bytes: image.bytes });
   }
-
-  const imagePath = path.resolve(sourceRoot, theme.image);
-  assertContained(sourceRoot, imagePath, "Theme image");
-  const image = await readStableFile(imagePath, "Theme image", MAX_IMAGE_BYTES);
-  if (image.bytes.length < 1) throw new Error("Theme image is empty");
 
   const stageRoot = await fs.realpath(stageDirArg);
   const stageStat = await fs.stat(stageRoot);
   if (!stageStat.isDirectory()) throw new Error("Theme stage must be a directory");
   assertContained(stageRoot, path.join(stageRoot, "theme.json"), "Staged theme config");
-  assertContained(stageRoot, path.join(stageRoot, theme.image), "Staged theme image");
+  for (const image of images) {
+    assertContained(stageRoot, path.join(stageRoot, image.name), "Staged theme image");
+  }
 
   // Write both files from the already-open, stable descriptors. The caller
   // publishes the image first and theme.json last, so the watcher only ever
   // observes a complete pair; subsequent source edits cannot race the copy.
-  await writeExclusive(path.join(stageRoot, theme.image), image.bytes);
+  for (const image of images) {
+    await writeExclusive(path.join(stageRoot, image.name), image.bytes);
+  }
   await writeExclusive(path.join(stageRoot, "theme.json"), config.bytes);
   process.stdout.write(theme.image);
 }

@@ -5,7 +5,9 @@ An unofficial, local-first macOS theme studio for the **official Codex Desktop**
 The name combines **palette** and **tide**: a changing flow of color that users
 can apply to their workspace, pause, replace, or fully restore at any time.
 
-Turn an image you like into one continuous full-window Codex theme. The same wallpaper runs beneath the native sidebar and main surface, while route-aware translucency keeps home, task, plugin, scheduled-task, and pull-request controls fully interactive and readable.
+Compose a home hero, home background, and task-page background into one Codex
+theme. Route-aware translucency keeps home, task, plugin, scheduled-task, and
+pull-request controls fully interactive and readable above the artwork.
 
 This project injects through **local loopback CDP**. It does **not** modify the official `.app`, `app.asar`, or code signature.
 
@@ -21,9 +23,9 @@ This project injects through **local loopback CDP**. It does **not** modify the 
 
 The notarized macOS release ships as **Paletide.app** inside
 `paletide-macos-v<version>.dmg`. It
-provides a native theme gallery, built-in previews, local image import,
-composition controls, status, diagnostics, pause, and one-click restoration
-without Terminal or SwiftBar.
+provides a native theme gallery, six bundled themes, three-image import, live
+proportional crop previews with draggable focus, status, diagnostics, pause,
+and one-click restoration without Terminal or SwiftBar.
 
 Open the DMG, drag the app to Applications, then launch it. On first use, click
 **安装组件**. The app confirms before any Codex restart and keeps imported
@@ -38,7 +40,7 @@ images on the local Mac.
 # 2) Install to the stable path and create Desktop launchers
 ./scripts/install-dream-skin-macos.sh --no-launch
 
-# 3) Switch to the original Coral Flow preset, or import your own pure background
+# 3) Switch to the 云窝小獭 preset, or import your own artwork
 ~/.codex/codex-dream-skin-studio/scripts/switch-theme-macos.sh --id preset-romantic-rose
 # ~/.codex/codex-dream-skin-studio/scripts/customize-theme-macos.sh
 
@@ -117,7 +119,7 @@ with the same credentials:
 DISTRIBUTION=1 \
 CODE_SIGN_IDENTITY='Developer ID Application: Publisher Name (TEAMID)' \
 NOTARY_PROFILE='paletide-release' \
-./scripts/build-client-release.sh "$HOME/Desktop/paletide-macos-v1.5.2.dmg"
+./scripts/build-client-release.sh "$HOME/Desktop/paletide-macos-v1.6.5.dmg"
 ```
 
 The `.app` contains the universal SwiftUI frontend, runtime engine, and all
@@ -129,8 +131,9 @@ bundled presets. Never distribute output from the local-test channel.
 2. Start Codex via user `launchd` with CDP bound to `127.0.0.1` only.
 3. Accept the debug port only when it belongs to Codex (or a legitimate child).
 4. Inject only into expected `app://` renderer targets.
-5. Resolve the selected theme and image to real paths, then enforce 16 MB,
-   `16384px`-per-side, and 50-megapixel limits before injection.
+5. Resolve every selected theme image to a real path, then enforce 16 MB per
+   image, 32 MB aggregate, `16384px`-per-side, and 50-megapixel limits before
+   injection.
 6. Keep a small injector alive across reloads and route changes.
 7. Pause/Restore stops the injector only when PID, executable, script path, and
    start time match the recorded job; a stop failure preserves state and aborts.
@@ -141,35 +144,32 @@ CDP is powerful and unauthenticated on loopback. Prefer Restore when you are don
 
 ## Bundled presets
 
-A fresh install seeds one original generated theme plus five deterministic
-procedural themes into your theme library. **珊瑚流光 / Coral Flow** is the
-user-facing name of the backward-compatible `preset-romantic-rose` ID:
+A fresh install seeds six original three-image themes into the theme library:
+**云窝小獭, 轨道星港, 环潮远境, 雾杉晨谷, 深海流萤,** and **纸境工坊**. They cover cute
+animal, spacecraft, planet, landscape, underwater, and paper-art categories.
+The six existing `preset-*` IDs remain as upgrade compatibility identifiers;
+for example, `preset-romantic-rose` now selects 云窝小獭:
 
 ```bash
 ~/.codex/codex-dream-skin-studio/scripts/switch-theme-macos.sh --id preset-romantic-rose
 ```
 
-Coral Flow is original abstract artwork generated for this project and contains
-no people, character likenesses, or third-party marks. Its pack contains a
-`2560 × 1440` JPEG and theme metadata. The internal ID is intentionally kept so
-existing installations and saved selections continue to work.
-
-The other five presets — **午夜极光 / 樱粉晨曦 / 琥珀黄昏 / 森野薄雾 /
-赛博霓虹** — are generated procedurally (pure Node + zlib, no photos, no
-third-party art or likeness) by `presets/generate-presets.mjs`. Apply one
-directly, for example:
+Each pack contains `home-hero.jpg` (`2400 × 600` source with crop margin), `background.jpg`
+(`1920 × 1200`), `task-background.jpg` (`1920 × 1200`), and metadata.
+All 18 images are original Paletide-specific generated assets made without
+reference-image input. They contain no Codex UI, people, text, logos, or
+watermarks. Apply another pack directly, for example:
 
 ```bash
 ~/.codex/codex-dream-skin-studio/scripts/switch-theme-macos.sh --id preset-midnight-aurora
 ```
 
 Seeding is idempotent and only manages `preset-*` packs — your own `custom-*`
-themes from “换一张图” are never touched. If no active theme exists yet, install
-starts from the neutral **Midnight Aurora** preset; it never overwrites an
-existing active theme.
+themes are never touched. If no active theme exists yet, install starts from
+**轨道星港**; it never overwrites an existing active theme.
 
 Every visual shipped in the app, including the application icon, fallback
-banner, Coral Flow, and the five procedural themes, is recorded in
+banner, and six three-image themes, is recorded in
 [`ASSET_MANIFEST.json`](./ASSET_MANIFEST.json) with its SHA-256, source method,
 rights evidence, license, and commercial-use review. See
 [`ASSET_LICENSES.md`](./ASSET_LICENSES.md) and
@@ -182,8 +182,13 @@ To contribute a preset, see [`presets/README.md`](./presets/README.md).
 ## Image guidelines
 
 - PNG / JPEG / HEIC / TIFF / WebP (macOS readable)
-- Source ≤ 50 MB; prepared file ≤ 16 MB, ≤ 16384 px per side, and ≤ 50 MP
-- `2560 × 1440` (16:9) is the recommended master size; width ≥ 2000 px minimum
+- Each source ≤ 50 MB; each prepared file ≤ 16 MB; unique prepared images
+  ≤ 32 MB in total; each image ≤ 16384 px per side and ≤ 50 MP
+- Home hero source: `2400 × 600`, with enough crop margin for the actual
+  approximately `5.6:1` home container. Home and task backgrounds:
+  `1920 × 1200` (16:10). A larger 16:10 master can derive all three roles.
+- The hero uses `cover`; use the draggable crop preview to choose which part of
+  the 4:1 source remains visible in the wider target container.
 - Keep roughly the left 50%–58% calm and low-contrast for native home content;
   place the subject in the right 58%–88% without touching the edge
 - Use pure edge-to-edge background art only: no window chrome, sidebar, cards,
@@ -191,25 +196,35 @@ To contribute a preset, see [`presets/README.md`](./presets/README.md).
 - The prompt-ready composition template and negative prompt live in
   [`docs/reference-background-prompt-guide.md`](../docs/reference-background-prompt-guide.md)
 
-## Adaptive image themes
+## Three-image and adaptive themes
 
-The renderer treats every image as a theme input instead of assuming a fixed
-character palette. It downsamples the image in a local Canvas to estimate
+The native importer initially fills all three roles from the first selected
+image. Users can then replace each role independently, switch between home and
+task previews, and drag within the proportional crop editor to set a normalized
+focus point. Cropping is non-destructive: Paletide stores `focusX` / `focusY`
+and the renderer uses CSS `cover`. Editing updates only the local Paletide
+preview; Codex receives the theme after **导入并应用** is confirmed.
+
+Image analysis remains local. Paletide downsamples artwork to estimate
 brightness, accent color, visual focus, left/right safe area, and aspect ratio.
-The pixels stay in the Codex renderer; there is no upload or external API call.
-If Canvas analysis is unavailable, the theme falls back to a safe default and
-the detected Codex shell/OS appearance.
+No image is uploaded and no external API is used.
 
 Theme metadata is optional. The defaults are deliberately adaptive:
 
 ```json
 {
   "appearance": "auto",
+  "image": "background.jpg",
   "art": {
     "focusX": 0.72,
     "focusY": 0.45,
     "safeArea": "auto",
     "taskMode": "auto"
+  },
+  "artworks": {
+    "homeHero": { "image": "home-hero.jpg", "focusX": 0.72, "focusY": 0.5 },
+    "homeBackground": { "image": "background.jpg", "focusX": 0.72, "focusY": 0.5 },
+    "taskBackground": { "image": "task-background.jpg", "focusX": 0.72, "focusY": 0.5 }
   }
 }
 ```
@@ -217,8 +232,8 @@ Theme metadata is optional. The defaults are deliberately adaptive:
 - `appearance`: `auto`, `light`, or `dark`. `auto` follows the native
   Codex/ChatGPT or OS appearance; an explicit value wins. Image luminance
   still informs palette and composition, but never overrides the user's UI mode.
-- `art.focusX` / `art.focusY`: normalized `0..1` coordinates used for
-  `background-position` (left/top is `0`, right/bottom is `1`).
+- `art.focusX` / `art.focusY`: legacy normalized `0..1` coordinates used when
+  a theme has no role-specific focus (left/top is `0`, right/bottom is `1`).
 - `art.safeArea`: `auto`, `left`, `right`, `center`, or `none`. Automatic mode
   finds the lower-information side so native home content does not cover the
   subject. Use `none` when the artwork should fill the composition evenly.
@@ -226,6 +241,12 @@ Theme metadata is optional. The defaults are deliberately adaptive:
   automatically uses a full-width task banner with a vertical fade; standard
   art uses a quieter ambient layer. `off` removes the task-page artwork while
   leaving the rest of the theme active.
+- `artworks.homeHero`, `artworks.homeBackground`, and
+  `artworks.taskBackground`: optional macOS role-specific image and focus data.
+  Root `image` remains the home-background fallback for older components.
+
+Themes created before 1.6.0 remain valid. When `artworks` is absent, the root
+`image` and legacy focus are reused for all three roles.
 
 The image-derived palette is used unless a theme explicitly supplies color
 fields. Explicit art metadata (`focusX`, `focusY`, `safeArea`, `taskMode`) has
@@ -249,11 +270,17 @@ the image loader:
 
 ```bash
 ~/.codex/codex-dream-skin-studio/scripts/load-image-theme-macos.sh \
-  --file "/path/to/image.png" \
+  --home-hero-file "/path/to/home-hero.png" \
+  --home-background-file "/path/to/home-background.png" \
+  --task-background-file "/path/to/task-background.png" \
   --appearance auto \
-  --focus-x 0.72 --focus-y 0.45 \
+  --home-hero-focus-x 0.72 --home-hero-focus-y 0.45 \
+  --home-background-focus-x 0.68 --home-background-focus-y 0.5 \
+  --task-background-focus-x 0.62 --task-background-focus-y 0.5 \
   --safe-area left --task-mode banner
 ```
+
+The legacy `--file` and `--focus-x/y` single-image form remains supported.
 
 Reset to the bundled abstract demo:
 

@@ -1,4 +1,4 @@
-((cssText, artDataUrl, themeConfig) => {
+((cssText, artworkPayload, themeConfig) => {
   const STATE_KEY = "__CODEX_DREAM_SKIN_STATE__";
   const DISABLED_KEY = "__CODEX_DREAM_SKIN_DISABLED__";
   const STYLE_ID = "codex-dream-skin-style";
@@ -8,14 +8,21 @@
   const ART_ATTRS = [
     "data-dream-art-wide", "data-dream-art-safe", "data-dream-task-mode",
     "data-dream-art-safe-area", "data-dream-art-task-mode", "data-dream-art-aspect",
-    "data-dream-art-ready",
+    "data-dream-art-ready", "data-dream-artwork-layout",
+    "data-dream-home-background-wide", "data-dream-home-background-aspect",
+    "data-dream-task-background-wide", "data-dream-task-background-aspect",
   ];
   const VERSION = __DREAM_SKIN_VERSION_JSON__;
   const STYLE_REVISION = __DREAM_SKIN_STYLE_REVISION_JSON__;
   const THEME = themeConfig && typeof themeConfig === "object" ? themeConfig : {};
   const ART = THEME.art && typeof THEME.art === "object" ? THEME.art : {};
+  const ARTWORKS = THEME.artworks && typeof THEME.artworks === "object" ? THEME.artworks : {};
   const ART_METADATA = THEME.artMetadata && typeof THEME.artMetadata === "object"
     ? THEME.artMetadata : null;
+  const ARTWORK_METADATA = THEME.artworkMetadata && typeof THEME.artworkMetadata === "object"
+    ? THEME.artworkMetadata : {};
+  const ARTWORK_KEYS = THEME.artworkKeys && typeof THEME.artworkKeys === "object"
+    ? THEME.artworkKeys : {};
   const ANALYSIS_CACHE_KEY = "__CODEX_DREAM_SKIN_ANALYSIS_CACHE__";
   const THEME_VARIABLES = [
     "--ds-bg", "--ds-panel", "--ds-panel-2", "--ds-green", "--ds-lime",
@@ -25,6 +32,12 @@
     "--ds-text-rgb", "--ds-muted-rgb", "--ds-line-rgb",
     "--dream-art-focus-x", "--dream-art-focus-y", "--dream-art-position",
     "--dream-skin-focus-x", "--dream-skin-focus-y", "--dream-skin-art-position",
+    "--dream-skin-art", "--dream-skin-home-hero-art", "--dream-skin-home-background-art",
+    "--dream-skin-task-background-art", "--ds-home-hero-position",
+    "--ds-home-background-position", "--ds-task-background-position",
+    "--ds-home-hero-zoom", "--ds-home-background-zoom", "--ds-task-background-zoom",
+    "--ds-home-hero-size", "--ds-home-background-size", "--ds-task-background-size",
+    "--ds-task-banner-clip-top", "--ds-task-banner-clip-bottom",
     "--dream-skin-name", "--dream-skin-tagline", "--dream-skin-project-prefix",
     "--dream-skin-project-label",
   ];
@@ -33,7 +46,8 @@
   const analysisCache = existingAnalysisCache && typeof existingAnalysisCache.get === "function" &&
     typeof existingAnalysisCache.set === "function" ? existingAnalysisCache : new Map();
   window[ANALYSIS_CACHE_KEY] = analysisCache;
-  let artAnalysis = typeof THEME.artKey === "string" ? analysisCache.get(THEME.artKey) ?? null : null;
+  const homeHeroKey = typeof ARTWORK_KEYS.homeHero === "string" ? ARTWORK_KEYS.homeHero : THEME.artKey;
+  let artAnalysis = typeof homeHeroKey === "string" ? analysisCache.get(homeHeroKey) ?? null : null;
   let analysisTimer = null;
   let samplingNativeShell = false;
   let rootObserver = null;
@@ -55,14 +69,71 @@
   window[DISABLED_KEY] = false;
 
   const previous = window[STATE_KEY];
-  const artUrl = (() => {
-    const comma = artDataUrl.indexOf(",");
+  const normalizedPayload = typeof artworkPayload === "string"
+    ? { assets: { legacy: artworkPayload }, roles: {
+      homeHero: "legacy", homeBackground: "legacy", taskBackground: "legacy",
+    } }
+    : artworkPayload;
+  const assetUrls = {};
+  const assetSignatures = {};
+  const createdAssetUrls = new Set();
+  const reusableUrls = new Map();
+  for (const [key, signature] of Object.entries(previous?.assetSignatures || {})) {
+    const url = previous?.assetUrls?.[key];
+    if (typeof signature === "string" && typeof url === "string") {
+      reusableUrls.set(signature, url);
+    }
+  }
+  const signatureFor = (dataUrl) => {
+    if (typeof dataUrl !== "string") throw new Error("Paletide artwork payload is invalid");
+    let first = 2166136261;
+    let second = 5381;
+    for (let index = 0; index < dataUrl.length; index += 1) {
+      const code = dataUrl.charCodeAt(index);
+      first = Math.imul(first ^ code, 16777619);
+      second = Math.imul(second, 33) ^ code;
+    }
+    return `${dataUrl.length}:${first >>> 0}:${second >>> 0}`;
+  };
+  const createArtUrl = (artDataUrl) => {
+    const comma = typeof artDataUrl === "string" ? artDataUrl.indexOf(",") : -1;
+    if (comma < 0) throw new Error("Paletide artwork payload is invalid");
     const mime = /^data:([^;,]+)/.exec(artDataUrl)?.[1] || "image/png";
     const binary = atob(artDataUrl.slice(comma + 1));
     const bytes = new Uint8Array(binary.length);
     for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
     return URL.createObjectURL(new Blob([bytes], { type: mime }));
-  })();
+  };
+  const currentUrls = new Map();
+  try {
+    for (const [key, dataUrl] of Object.entries(normalizedPayload?.assets || {})) {
+      const signature = signatureFor(dataUrl);
+      let url = currentUrls.get(signature) || reusableUrls.get(signature);
+      if (!url) {
+        url = createArtUrl(dataUrl);
+        createdAssetUrls.add(url);
+      }
+      assetSignatures[key] = signature;
+      assetUrls[key] = url;
+      currentUrls.set(signature, url);
+    }
+  } catch (error) {
+    for (const url of createdAssetUrls) URL.revokeObjectURL(url);
+    throw error;
+  }
+  const roleUrl = (role) => assetUrls[normalizedPayload?.roles?.[role]]
+    || assetUrls[normalizedPayload?.roles?.homeBackground]
+    || Object.values(assetUrls)[0];
+  const artUrls = {
+    homeHero: roleUrl("homeHero"),
+    homeBackground: roleUrl("homeBackground"),
+    taskBackground: roleUrl("taskBackground"),
+  };
+  if (!artUrls.homeHero || !artUrls.homeBackground || !artUrls.taskBackground) {
+    for (const url of createdAssetUrls) URL.revokeObjectURL(url);
+    throw new Error("Paletide artwork roles are incomplete");
+  }
+  const artUrl = artUrls.homeBackground;
 
   if (previous?.observer) previous.observer.disconnect();
   if (previous?.rootObserver) previous.rootObserver.disconnect();
@@ -350,15 +421,48 @@
     const safeArea = ART.safeArea && ART.safeArea !== "auto" ? ART.safeArea : inferredSafe;
     const canonicalSafe = ["left", "right", "center", "none"].includes(safeArea)
       ? safeArea : "center";
-    const focusX = typeof ART.focusX === "number" ? ART.focusX
+    const focusX = typeof ARTWORKS.homeHero?.focusX === "number" ? ARTWORKS.homeHero.focusX
+      : typeof ART.focusX === "number" ? ART.focusX
       : profile?.focusX ?? (safeArea === "left" ? 0.72 : safeArea === "right" ? 0.28 : 0.5);
-    const focusY = typeof ART.focusY === "number" ? ART.focusY : profile?.focusY ?? 0.5;
+    const focusY = typeof ARTWORKS.homeHero?.focusY === "number" ? ARTWORKS.homeHero.focusY
+      : typeof ART.focusY === "number" ? ART.focusY : profile?.focusY ?? 0.5;
+    const roleFocus = (role) => ({
+      x: typeof ARTWORKS[role]?.focusX === "number" ? ARTWORKS[role].focusX
+        : typeof ART.focusX === "number" ? ART.focusX : 0.5,
+      y: typeof ARTWORKS[role]?.focusY === "number" ? ARTWORKS[role].focusY
+        : typeof ART.focusY === "number" ? ART.focusY : 0.5,
+    });
+    const homeBackgroundFocus = roleFocus("homeBackground");
+    const taskBackgroundFocus = roleFocus("taskBackground");
+    const homeBackgroundProfile = ARTWORK_METADATA.homeBackground || ART_METADATA;
+    const taskBackgroundProfile = ARTWORK_METADATA.taskBackground || ART_METADATA;
+    const homeHeroProfile = ARTWORK_METADATA.homeHero || ART_METADATA;
     const taskMode = ART.taskMode && ART.taskMode !== "auto"
-      ? ART.taskMode : profile?.taskMode || "ambient";
+      ? ART.taskMode : taskBackgroundProfile?.taskMode || "ambient";
     const wide = profile?.wide || false;
     const aspect = profile?.aspect || "unknown";
     const focusXValue = `${(clamp(focusX, 0, 1) * 100).toFixed(2)}%`;
     const focusYValue = `${(clamp(focusY, 0, 1) * 100).toFixed(2)}%`;
+    const roleZoom = (role) => {
+      const value = typeof ARTWORKS[role]?.zoom === "number" ? ARTWORKS[role].zoom
+        : typeof ART.zoom === "number" ? ART.zoom : 1;
+      return Number.isFinite(value) ? clamp(value, 1, 3) : 1;
+    };
+    const roleRatio = (profile, fallback) => Number.isFinite(profile?.ratio) && profile.ratio > 0
+      ? profile.ratio : fallback;
+    const cssNumber = (value) => Number(value.toFixed(4));
+    const heroZoom = roleZoom("homeHero");
+    const homeBackgroundZoom = roleZoom("homeBackground");
+    const taskBackgroundZoom = roleZoom("taskBackground");
+    const heroRatio = roleRatio(homeHeroProfile, 5.6);
+    const homeBackgroundRatio = roleRatio(homeBackgroundProfile, 1);
+    const taskBackgroundRatio = roleRatio(taskBackgroundProfile, 1);
+    const viewportCoverSize = (ratio, zoom) => [
+      `max(${cssNumber(100 * zoom)}vw, ${cssNumber(100 * ratio * zoom)}vh)`,
+      `max(${cssNumber(100 * zoom / ratio)}vw, ${cssNumber(100 * zoom)}vh)`,
+    ].join(" ");
+    const taskFocusY = clamp(taskBackgroundFocus.y, 0, 1);
+    const taskClipFactor = (taskBackgroundZoom - 1) / taskBackgroundZoom;
 
     setAttribute(root, "data-dream-art-wide", wide ? "true" : "false");
     setAttribute(root, "data-dream-art-safe", canonicalSafe);
@@ -367,12 +471,38 @@
     setAttribute(root, "data-dream-art-task-mode", taskMode);
     setAttribute(root, "data-dream-art-aspect", aspect);
     setAttribute(root, "data-dream-art-ready", artAnalysis ? "true" : "false");
+    setAttribute(root, "data-dream-artwork-layout", THEME.artworkLayout === "layered" ? "layered" : "legacy");
+    setAttribute(root, "data-dream-home-background-wide", homeBackgroundProfile?.wide ? "true" : "false");
+    setAttribute(root, "data-dream-home-background-aspect", homeBackgroundProfile?.aspect || "unknown");
+    setAttribute(root, "data-dream-task-background-wide", taskBackgroundProfile?.wide ? "true" : "false");
+    setAttribute(root, "data-dream-task-background-aspect", taskBackgroundProfile?.aspect || "unknown");
     setStyleProperty(root, "--dream-art-focus-x", focusXValue);
     setStyleProperty(root, "--dream-art-focus-y", focusYValue);
     setStyleProperty(root, "--dream-art-position", `${focusXValue} ${focusYValue}`);
     setStyleProperty(root, "--dream-skin-focus-x", focusXValue);
     setStyleProperty(root, "--dream-skin-focus-y", focusYValue);
     setStyleProperty(root, "--dream-skin-art-position", `${focusXValue} ${focusYValue}`);
+    const hasExplicitHeroFocus = typeof ARTWORKS.homeHero?.focusX === "number" ||
+      typeof ARTWORKS.homeHero?.focusY === "number";
+    setStyleProperty(root, "--ds-home-hero-position", hasExplicitHeroFocus
+      ? `${focusXValue} ${focusYValue}` : "var(--ds-art-position)");
+    setStyleProperty(root, "--ds-home-background-position",
+      `${(clamp(homeBackgroundFocus.x, 0, 1) * 100).toFixed(2)}% ${(clamp(homeBackgroundFocus.y, 0, 1) * 100).toFixed(2)}%`);
+    setStyleProperty(root, "--ds-task-background-position",
+      `${(clamp(taskBackgroundFocus.x, 0, 1) * 100).toFixed(2)}% ${(clamp(taskBackgroundFocus.y, 0, 1) * 100).toFixed(2)}%`);
+    setStyleProperty(root, "--ds-home-hero-zoom", String(cssNumber(heroZoom)));
+    setStyleProperty(root, "--ds-home-background-zoom", String(cssNumber(homeBackgroundZoom)));
+    setStyleProperty(root, "--ds-task-background-zoom", String(cssNumber(taskBackgroundZoom)));
+    setStyleProperty(root, "--ds-home-hero-size", [
+      `${cssNumber(100 * heroZoom * Math.max(1, heroRatio / 5.6))}%`,
+      `${cssNumber(100 * heroZoom * Math.max(1, 5.6 / heroRatio))}%`,
+    ].join(" "));
+    setStyleProperty(root, "--ds-home-background-size", viewportCoverSize(homeBackgroundRatio, homeBackgroundZoom));
+    setStyleProperty(root, "--ds-task-background-size", viewportCoverSize(taskBackgroundRatio, taskBackgroundZoom));
+    setStyleProperty(root, "--ds-task-banner-clip-top",
+      `${cssNumber(taskFocusY * taskClipFactor * 100)}%`);
+    setStyleProperty(root, "--ds-task-banner-clip-bottom",
+      `${cssNumber((1 - taskFocusY) * taskClipFactor * 100)}%`);
   };
 
   const analyzeArt = () => new Promise((resolve) => {
@@ -517,7 +647,7 @@
         finish(null);
       }
     };
-    image.src = artUrl;
+    image.src = artUrls.homeHero;
   });
 
   const ensureStyle = (root) => {
@@ -542,6 +672,9 @@
     const shell = resolvedShell();
     setAttribute(root, SHELL_ATTR, shell);
     setStyleProperty(root, "--dream-skin-art", `url("${artUrl}")`);
+    setStyleProperty(root, "--dream-skin-home-hero-art", `url("${artUrls.homeHero}")`);
+    setStyleProperty(root, "--dream-skin-home-background-art", `url("${artUrls.homeBackground}")`);
+    setStyleProperty(root, "--dream-skin-task-background-art", `url("${artUrls.taskBackground}")`);
     applyTheme(root, shell);
     applyArtMetadata(root);
     if (!root.classList.contains("codex-dream-skin")) root.classList.add("codex-dream-skin");
@@ -591,7 +724,6 @@
     document.documentElement?.removeAttribute(SHELL_ATTR);
     document.documentElement?.removeAttribute(RESIZING_ATTR);
     for (const name of ART_ATTRS) document.documentElement?.removeAttribute(name);
-    document.documentElement?.style.removeProperty("--dream-skin-art");
     for (const name of THEME_VARIABLES) document.documentElement?.style.removeProperty(name);
     document.querySelectorAll(".dream-skin-home").forEach((node) => node.classList.remove("dream-skin-home"));
     document.querySelectorAll(".dream-skin-home-shell").forEach((node) => node.classList.remove("dream-skin-home-shell"));
@@ -611,7 +743,9 @@
     if (state?.mediaHandler && state?.mediaQuery) {
       try { state.mediaQuery.removeEventListener("change", state.mediaHandler); } catch {}
     }
-    if (state?.artUrl) URL.revokeObjectURL(state.artUrl);
+    const currentAssetUrls = Object.values(state?.assetUrls || {});
+    if (!currentAssetUrls.length && state?.artUrl) currentAssetUrls.push(state.artUrl);
+    for (const url of new Set(currentAssetUrls)) URL.revokeObjectURL(url);
     delete window[STATE_KEY];
     return true;
   };
@@ -691,6 +825,9 @@
     mediaQuery,
     mediaHandler,
     artUrl,
+    artUrls,
+    assetUrls,
+    assetSignatures,
     installToken,
     analysis: artAnalysis,
     artMetadata: ART_METADATA,
@@ -702,7 +839,11 @@
   const firstEnsureStartedAt = now();
   ensure();
   metrics.firstEnsureMs = Number((now() - firstEnsureStartedAt).toFixed(3));
-  if (previous?.artUrl && previous.artUrl !== artUrl) URL.revokeObjectURL(previous.artUrl);
+  const previousAssetUrls = Object.values(previous?.assetUrls || {});
+  if (!previousAssetUrls.length && previous?.artUrl) previousAssetUrls.push(previous.artUrl);
+  for (const url of new Set(previousAssetUrls)) {
+    if (!Object.values(assetUrls).includes(url)) URL.revokeObjectURL(url);
+  }
 
   observer.observe(document.documentElement, {
     childList: true,
@@ -733,8 +874,8 @@
     if (!analysis || state?.installToken !== installToken || window[DISABLED_KEY]) return;
     artAnalysis = analysis;
     state.analysis = analysis;
-    if (typeof THEME.artKey === "string") {
-      analysisCache.set(THEME.artKey, analysis);
+    if (typeof homeHeroKey === "string") {
+      analysisCache.set(homeHeroKey, analysis);
       while (analysisCache.size > 8) analysisCache.delete(analysisCache.keys().next().value);
     }
     ensure({ root: true, route: false });

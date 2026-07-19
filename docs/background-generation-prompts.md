@@ -1,19 +1,19 @@
-# Paletide 商用安全背景提示词
+# Paletide 候选主图提示词（非当前内置素材源）
 
-本文件提供可直接用于生成**纯背景图**的提示词。内置发行主题优先使用无人物、无品牌、可追溯的原创抽象素材。推荐画布为 `2560 x 1440`、16:9、不透明图像。
+本文件保留旧的抽象候选概念，可用于生成新主题的 16:10 纯主图，但**不是 1.6.0 六套内置主题的素材来源**。当前内置素材的完整提示词、源图和派生记录位于 `macos/references/generated/`。
 
-当前安全基线是「珊瑚流光 / Coral Flow」：
+旧兼容路径说明：
 
 - `legacy compatibility` 主题路径：`macos/presets/preset-romantic-rose/`
 - `legacy compatibility` 安全源图路径：`docs/images/presets/romantic-rose-source.png`
-- 主题目录和源图文件名作为 `legacy compatibility` 为升级兼容而保留，不用于产品展示名
+- 目录和源图文件名只是历史 `legacy compatibility` 记录，不代表当前内置主题内容或展示名
 
 ## 通用生成合约
 
 将下面这段放在每个提示词的开头：
 
 ```text
-Create one new original, opaque, edge-to-edge 2560 x 1440 desktop wallpaper. Return only the underlying artwork.
+Create one new original, opaque, edge-to-edge 2560 x 1600 desktop wallpaper. Return only the underlying artwork.
 
 The result must be independently composed and must not reproduce any supplied interface, logo, brand identity, recognizable individual, franchise design, mascot, or artist's signature style. If a reference image is supplied, use it only for broad palette, lighting, material, and composition. Never trace it, erase elements from it, or retain its pixels.
 
@@ -174,9 +174,9 @@ Invariants: one clearly adult fictional person only, natural hands, no childlike
 
 ## 发布前验收
 
-1. 确认输出是 `2560 x 1440` 的不透明纯背景，而不是界面截图或海报。
+1. 确认主图是 `2560 x 1600`（16:10）的不透明纯背景，而不是界面截图或海报。
 2. 用放大视图检查文字碎片、Logo、水印、可识别形象和异常生成痕迹。
 3. 在浅色、暗色以及宽窄窗口中检查左侧内容可读性和右侧裁切。
 4. 保存源文件、提示词、生成日期、工具版本和权利说明。
-5. 新主题放入新的 `macos/presets/preset-<slug>/`；`legacy compatibility` 目录 `preset-romantic-rose` 只用于「珊瑚流光」。
+5. 从主图派生 `2400 x 600` 顶部图和两张 `1920 x 1200` 背景图；新主题使用新的 `macos/presets/preset-<slug>/`，不得复用六个既有兼容 ID。
 6. 运行测试，并实测应用主题、暂停主题和恢复官方外观。

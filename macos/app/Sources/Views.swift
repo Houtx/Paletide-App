@@ -212,7 +212,7 @@ private struct SetupBanner: View {
         .frame(width: 28)
 
       VStack(alignment: .leading, spacing: 3) {
-        Text(model.isCodexReady ? "主题组件尚未就绪" : setupTitle)
+        Text(model.isCodexReady ? model.componentSetupState.promptTitle : setupTitle)
           .font(.system(size: 14, weight: .semibold))
         Text(setupDetail)
           .font(.caption)
@@ -244,7 +244,7 @@ private struct SetupBanner: View {
   }
 
   private var setupDetail: String {
-    if model.isCodexReady { return "安装后即可一键切换主题" }
+    if model.isCodexReady { return model.componentSetupState.bannerMessage }
     if model.isCodexInstalled { return "打开 Codex 一次，完成设置后退出" }
     return "请先安装官方 macOS 桌面端"
   }
@@ -259,7 +259,12 @@ private struct ThemeCard: View {
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
       ZStack(alignment: .topTrailing) {
-        ThemeImage(url: theme.imageURL, revision: theme.modifiedAt.timeIntervalSinceReferenceDate)
+        ThemeImage(
+          url: theme.imageURL,
+          focus: theme.previewFocus,
+          zoom: theme.previewZoom,
+          revision: theme.modifiedAt.timeIntervalSinceReferenceDate
+        )
           .frame(maxWidth: .infinity)
           .aspectRatio(16 / 9, contentMode: .fit)
           .clipped()
@@ -327,15 +332,14 @@ private struct ThemeCard: View {
 private struct ThemeImage: View {
   @State private var image: NSImage?
   let url: URL
+  let focus: ThemePreviewFocus
+  let zoom: Double
   var revision: TimeInterval = 0
 
   var body: some View {
     Group {
       if let image {
-        Image(nsImage: image)
-          .resizable()
-          .interpolation(.high)
-          .scaledToFill()
+        ThemePreviewArtwork(image: image, focus: focus, zoom: zoom)
       } else {
         ZStack {
           Color(nsColor: .underPageBackgroundColor)
@@ -710,43 +714,193 @@ private enum ThemePreviewPage: String, CaseIterable, Identifiable {
   }
 }
 
+private struct ThemeArtworkDraft {
+  let role: ThemeArtworkRole
+  var imageURL: URL
+  var previewAsset: ThemeImagePreviewAsset?
+  var automaticFocus = true
+  var focusX = 0.5
+  var focusY = 0.5
+  var zoom = 1.0
+
+  var effectiveFocus: ThemePreviewFocus {
+    ThemeArtworkFocus.resolve(
+      automaticFocus: automaticFocus,
+      manualFocus: ThemePreviewFocus(x: focusX, y: focusY),
+      analyzedFocus: previewAsset.map {
+        ThemePreviewFocus(x: $0.analysis.focusX, y: $0.analysis.focusY)
+      }
+    )
+  }
+
+  var aspectRatio: Double {
+    guard let size = previewAsset?.image.size, size.width > 0, size.height > 0 else {
+      return role.previewAspectRatio
+    }
+    return Double(size.width / size.height)
+  }
+
+  var importArtwork: ThemeImportArtwork {
+    ThemeImportArtwork(
+      imageURL: imageURL,
+      automaticFocus: automaticFocus,
+      manualFocus: ThemePreviewFocus(x: focusX, y: focusY),
+      analyzedFocus: previewAsset.map {
+        ThemePreviewFocus(x: $0.analysis.focusX, y: $0.analysis.focusY)
+      },
+      zoom: zoom
+    )
+  }
+}
+
+private struct ThemeArtworkPreview {
+  let image: NSImage?
+  let analysis: ThemeImagePreviewAnalysis?
+  let focus: ThemePreviewFocus
+  let aspectRatio: Double
+  let zoom: Double
+}
+
 private struct ThemePreviewArtwork: View {
   let image: NSImage
   let focus: ThemePreviewFocus
+  let zoom: Double
 
   var body: some View {
     GeometryReader { geometry in
-      let container = geometry.size
-      let imageRatio = max(0.000_001, image.size.width / image.size.height)
-      let containerRatio = max(0.000_001, container.width / container.height)
-      let renderedWidth = imageRatio >= containerRatio ? container.height * imageRatio : container.width
-      let renderedHeight = imageRatio >= containerRatio ? container.height : container.width / imageRatio
-      let originX = (container.width - renderedWidth) * CGFloat(focus.x)
-      let originY = (container.height - renderedHeight) * CGFloat(focus.y)
+      let layout = ThemeCropMath.cover(
+        imageWidth: Double(image.size.width),
+        imageHeight: Double(image.size.height),
+        containerWidth: Double(geometry.size.width),
+        containerHeight: Double(geometry.size.height),
+        zoom: zoom
+      )
+      let origin = layout.origin(for: focus)
 
       Image(nsImage: image)
         .resizable()
         .interpolation(.high)
-        .frame(width: renderedWidth, height: renderedHeight)
-        .position(x: originX + renderedWidth / 2, y: originY + renderedHeight / 2)
+        .frame(width: layout.renderedWidth, height: layout.renderedHeight)
+        .position(
+          x: origin.x + layout.renderedWidth / 2,
+          y: origin.y + layout.renderedHeight / 2
+        )
     }
     .clipped()
+  }
+}
+
+private struct ThemeCropEditor: View {
+  let image: NSImage?
+  let focus: ThemePreviewFocus
+  let zoom: Double
+  let accessibilityName: String
+  let onFocusChanged: (ThemePreviewFocus) -> Void
+
+  @State private var dragStartFocus: ThemePreviewFocus?
+
+  var body: some View {
+    GeometryReader { geometry in
+      ZStack {
+        Color(nsColor: .underPageBackgroundColor)
+        if let image {
+          ThemePreviewArtwork(image: image, focus: focus, zoom: zoom)
+          cropGrid
+        } else {
+          ProgressView()
+            .controlSize(.small)
+        }
+      }
+      .contentShape(Rectangle())
+      .gesture(dragGesture(in: geometry.size))
+    }
+    .clipped()
+    .overlay {
+      RoundedRectangle(cornerRadius: 5)
+        .stroke(Color(nsColor: .separatorColor))
+    }
+    .clipShape(RoundedRectangle(cornerRadius: 5))
+    .accessibilityElement(children: .ignore)
+    .accessibilityLabel("\(accessibilityName)显示区域")
+    .accessibilityValue(
+      "缩放 \(Int((zoom * 100).rounded()))%，水平 \(Int((focus.x * 100).rounded()))%，垂直 \(Int((focus.y * 100).rounded()))%"
+    )
+    .accessibilityHint("拖动画面调整裁切位置。")
+    .accessibilityAction(named: "显示更上方区域") {
+      adjustFocus(horizontalDelta: 0, verticalDelta: -0.05)
+    }
+    .accessibilityAction(named: "显示更下方区域") {
+      adjustFocus(horizontalDelta: 0, verticalDelta: 0.05)
+    }
+    .accessibilityAction(named: "显示更左侧区域") {
+      adjustFocus(horizontalDelta: -0.05, verticalDelta: 0)
+    }
+    .accessibilityAction(named: "显示更右侧区域") {
+      adjustFocus(horizontalDelta: 0.05, verticalDelta: 0)
+    }
+  }
+
+  private var cropGrid: some View {
+    ZStack {
+      HStack(spacing: 0) {
+        Spacer()
+        Rectangle().fill(.white.opacity(0.34)).frame(width: 1)
+        Spacer()
+        Rectangle().fill(.white.opacity(0.34)).frame(width: 1)
+        Spacer()
+      }
+      VStack(spacing: 0) {
+        Spacer()
+        Rectangle().fill(.white.opacity(0.34)).frame(height: 1)
+        Spacer()
+        Rectangle().fill(.white.opacity(0.34)).frame(height: 1)
+        Spacer()
+      }
+    }
+    .allowsHitTesting(false)
+    .shadow(color: .black.opacity(0.24), radius: 1)
+  }
+
+  private func dragGesture(in containerSize: CGSize) -> some Gesture {
+    DragGesture(minimumDistance: 1)
+      .onChanged { value in
+        guard let image else { return }
+        let start = dragStartFocus ?? focus
+        if dragStartFocus == nil { dragStartFocus = start }
+        let layout = ThemeCropMath.cover(
+          imageWidth: Double(image.size.width),
+          imageHeight: Double(image.size.height),
+          containerWidth: Double(containerSize.width),
+          containerHeight: Double(containerSize.height),
+          zoom: zoom
+        )
+        let translated = layout.translatedFocus(
+          from: start,
+          translationX: Double(value.translation.width),
+          translationY: Double(value.translation.height)
+        )
+        if translated != focus { onFocusChanged(translated) }
+      }
+      .onEnded { _ in dragStartFocus = nil }
+  }
+
+  private func adjustFocus(horizontalDelta: Double, verticalDelta: Double) {
+    let adjusted = ThemePreviewFocus(
+      x: ThemeCropMath.clamp(focus.x + horizontalDelta),
+      y: ThemeCropMath.clamp(focus.y + verticalDelta)
+    )
+    if adjusted != focus { onFocusChanged(adjusted) }
   }
 }
 
 private struct ThemeImportPreview: View {
   @Environment(\.colorScheme) private var colorScheme
 
-  let image: NSImage?
-  let analysis: ThemeImagePreviewAnalysis?
+  let artworks: [ThemeArtworkRole: ThemeArtworkPreview]
   let page: ThemePreviewPage
   let appearance: ThemeAppearance
   let safeArea: ThemeSafeArea
   let taskMode: ThemeTaskMode
-  let imageAspectRatio: Double
-  let automaticFocus: Bool
-  let focusX: Double
-  let focusY: Double
 
   var body: some View {
     Group {
@@ -788,19 +942,12 @@ private struct ThemeImportPreview: View {
 
   private var foreground: Color { isLight ? .black : .white }
 
-  private var resolvedSafeArea: ThemeSafeArea {
-    safeArea.resolved(using: analysis?.safeArea)
-  }
+  private var homeHero: ThemeArtworkPreview? { artworks[.homeHero] }
+  private var homeBackground: ThemeArtworkPreview? { artworks[.homeBackground] }
+  private var taskBackground: ThemeArtworkPreview? { artworks[.taskBackground] }
 
-  private var effectiveFocus: ThemePreviewFocus {
-    safeArea.previewFocus(
-      automaticFocus: automaticFocus,
-      manualX: focusX,
-      manualY: focusY,
-      inferredSafeArea: analysis?.safeArea,
-      inferredX: analysis?.focusX,
-      inferredY: analysis?.focusY
-    )
+  private var resolvedSafeArea: ThemeSafeArea {
+    safeArea.resolved(using: homeHero?.analysis?.safeArea)
   }
 
   private var homeContentAlignment: Alignment {
@@ -820,13 +967,19 @@ private struct ThemeImportPreview: View {
   }
 
   private var taskStyle: ThemeTaskPreviewStyle {
-    taskMode.previewStyle(forAspectRatio: imageAspectRatio)
+    taskMode.previewStyle(
+      forAspectRatio: taskBackground?.aspectRatio ?? ThemeArtworkRole.taskBackground.previewAspectRatio
+    )
+  }
+
+  private var homeHeroDisplayFocus: ThemePreviewFocus? {
+    homeHero?.focus
   }
 
   @ViewBuilder
-  private var previewArtwork: some View {
-    if let image {
-      ThemePreviewArtwork(image: image, focus: effectiveFocus)
+  private func previewArtwork(_ role: ThemeArtworkRole) -> some View {
+    if let artwork = artworks[role], let image = artwork.image {
+      ThemePreviewArtwork(image: image, focus: artwork.focus, zoom: artwork.zoom)
     } else {
       ZStack {
         secondaryPanelBackground
@@ -837,18 +990,32 @@ private struct ThemeImportPreview: View {
   }
 
   private var accessibilitySummary: String {
-    let focusSummary = automaticFocus
-      ? "自动焦点。"
-      : "水平焦点 \(Int((focusX * 100).rounded()))%，垂直焦点 \(Int((focusY * 100).rounded()))%。"
+    let focus = page == .home ? homeHeroDisplayFocus : taskBackground?.focus
+    let focusSummary = focus.map {
+      "水平焦点 \(Int(($0.x * 100).rounded()))%，垂直焦点 \(Int(($0.y * 100).rounded()))%。"
+    } ?? "图片载入中。"
+    let zoomSummary: String
     switch page {
-    case .home: return "首页效果预览。\(safeAreaSummary)\(focusSummary)"
-    case .task: return "任务页效果预览。\(taskMode.detail(forAspectRatio: imageAspectRatio))\(focusSummary)"
+    case .home:
+      zoomSummary = "首页顶部图缩放 \(zoomPercentage(homeHero?.zoom))%，首页背景图缩放 \(zoomPercentage(homeBackground?.zoom))%。"
+    case .task:
+      zoomSummary = "任务页背景图缩放 \(zoomPercentage(taskBackground?.zoom))%。"
     }
+    switch page {
+    case .home: return "首页效果预览。\(safeAreaSummary)\(zoomSummary)\(focusSummary)"
+    case .task:
+      let ratio = taskBackground?.aspectRatio ?? ThemeArtworkRole.taskBackground.previewAspectRatio
+      return "任务页效果预览。\(taskMode.detail(forAspectRatio: ratio))\(zoomSummary)\(focusSummary)"
+    }
+  }
+
+  private func zoomPercentage(_ zoom: Double?) -> Int {
+    Int(((zoom ?? 1.0) * 100).rounded())
   }
 
   private var safeAreaSummary: String {
     if safeArea == .auto {
-      guard analysis != nil else { return "正在分析首页文字位置。" }
+      guard homeHero?.analysis != nil else { return "正在分析首页文字位置。" }
       return "自动推荐为\(resolvedSafeArea.title)。"
     }
     return safeArea.detail
@@ -858,7 +1025,7 @@ private struct ThemeImportPreview: View {
     switch page {
     case .home:
       if safeArea == .auto {
-        return analysis == nil ? "分析中" : "自动 · \(resolvedSafeArea.title)"
+        return homeHero?.analysis == nil ? "分析中" : "自动 · \(resolvedSafeArea.title)"
       }
       return safeArea.title
     case .task:
@@ -882,35 +1049,47 @@ private struct ThemeImportPreview: View {
           previewSidebar(width: sidebarWidth, translucent: false)
           VStack(spacing: 0) {
             previewTopBar
-            VStack(spacing: 10) {
-              ZStack {
-                previewArtwork
-                homeScrim
-                homeContent
-              }
-              .frame(maxWidth: .infinity)
-              .frame(height: 154)
-              .clipShape(RoundedRectangle(cornerRadius: 5))
-
-              HStack(spacing: 8) {
-                ForEach(0..<3, id: \.self) { index in
-                  VStack(alignment: .leading, spacing: 5) {
-                    RoundedRectangle(cornerRadius: 2)
-                      .fill(foreground.opacity(0.12))
-                      .frame(height: 16)
-                    RoundedRectangle(cornerRadius: 2)
-                      .fill(foreground.opacity(0.08))
-                      .frame(width: CGFloat(42 + index * 7), height: 5)
+            ZStack {
+              previewArtwork(.homeBackground)
+              (isLight ? Color.white : Color.black).opacity(isLight ? 0.66 : 0.60)
+              VStack(spacing: 10) {
+                ZStack {
+                  if let image = homeHero?.image {
+                    ThemePreviewArtwork(
+                      image: image,
+                      focus: homeHeroDisplayFocus ?? ThemePreviewFocus(x: 0.5, y: 0.5),
+                      zoom: homeHero?.zoom ?? 1.0
+                    )
+                  } else {
+                    previewArtwork(.homeHero)
                   }
-                  .padding(8)
-                  .frame(maxWidth: .infinity, alignment: .leading)
-                  .background(panelBackground.opacity(0.78))
-                  .clipShape(RoundedRectangle(cornerRadius: 4))
+                  homeScrim
+                  homeContent
                 }
+                .frame(maxWidth: .infinity)
+                .aspectRatio(5.6, contentMode: .fit)
+                .clipShape(RoundedRectangle(cornerRadius: 5))
+
+                HStack(spacing: 8) {
+                  ForEach(0..<3, id: \.self) { index in
+                    VStack(alignment: .leading, spacing: 5) {
+                      RoundedRectangle(cornerRadius: 2)
+                        .fill(foreground.opacity(0.12))
+                        .frame(height: 16)
+                      RoundedRectangle(cornerRadius: 2)
+                        .fill(foreground.opacity(0.08))
+                        .frame(width: CGFloat(42 + index * 7), height: 5)
+                    }
+                    .padding(8)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(panelBackground.opacity(0.78))
+                    .clipShape(RoundedRectangle(cornerRadius: 4))
+                  }
+                }
+                Spacer(minLength: 0)
               }
-              Spacer(minLength: 0)
+              .padding(11)
             }
-            .padding(11)
           }
         }
         previewBadge
@@ -924,7 +1103,7 @@ private struct ThemeImportPreview: View {
       ZStack(alignment: .topTrailing) {
         shellBackground
         if taskStyle == .windowBackground {
-          previewArtwork
+          previewArtwork(.taskBackground)
           (isLight ? Color.white : Color.black).opacity(isLight ? 0.44 : 0.48)
         }
 
@@ -984,7 +1163,7 @@ private struct ThemeImportPreview: View {
     }
     .padding(.horizontal, 10)
     .frame(height: 27)
-    .background(panelBackground.opacity(taskStyle == .windowBackground ? 0.70 : 0.96))
+    .background(panelBackground.opacity(page == .task && taskStyle == .windowBackground ? 0.70 : 0.96))
   }
 
   @ViewBuilder
@@ -1041,7 +1220,7 @@ private struct ThemeImportPreview: View {
       (isLight ? Color.white : Color.black).opacity(isLight ? 0.24 : 0.32)
     case .taskBackground:
       ZStack {
-        previewArtwork
+        previewArtwork(.taskBackground)
         taskShade
       }
     case .topBanner:
@@ -1049,7 +1228,7 @@ private struct ThemeImportPreview: View {
         ZStack(alignment: .top) {
           shellBackground
           ZStack {
-            previewArtwork
+            previewArtwork(.taskBackground)
             taskShade
           }
           .frame(height: geometry.size.height * 0.47)
@@ -1148,6 +1327,62 @@ private struct SettingHelpText: View {
   }
 }
 
+private struct ThemeArtworkSlotRow: View {
+  let draft: ThemeArtworkDraft
+  let isSelected: Bool
+  let onSelect: () -> Void
+  let onReplace: () -> Void
+
+  var body: some View {
+    HStack(spacing: 8) {
+      Button(action: onSelect) {
+        HStack(spacing: 9) {
+          ZStack {
+            Color(nsColor: .underPageBackgroundColor)
+            if let image = draft.previewAsset?.image {
+              ThemePreviewArtwork(image: image, focus: draft.effectiveFocus, zoom: draft.zoom)
+            } else {
+              ProgressView().controlSize(.mini)
+            }
+          }
+          .frame(width: 70, height: 44)
+          .clipShape(RoundedRectangle(cornerRadius: 4))
+
+          VStack(alignment: .leading, spacing: 3) {
+            Label(draft.role.title, systemImage: draft.role.symbol)
+              .font(.caption.weight(.semibold))
+              .lineLimit(1)
+            Text(draft.imageURL.lastPathComponent)
+              .font(.caption2)
+              .foregroundStyle(.secondary)
+              .lineLimit(1)
+          }
+          Spacer(minLength: 0)
+        }
+        .contentShape(Rectangle())
+      }
+      .buttonStyle(.plain)
+      .accessibilityLabel("编辑\(draft.role.title)，当前图片 \(draft.imageURL.lastPathComponent)")
+      .accessibilityValue(isSelected ? "已选中" : "未选中")
+
+      Button(action: onReplace) {
+        Label("更换", systemImage: "photo")
+      }
+      .buttonStyle(.bordered)
+      .controlSize(.mini)
+      .help("更换\(draft.role.title)")
+      .accessibilityLabel("更换\(draft.role.title)图片")
+    }
+    .padding(8)
+    .background(isSelected ? brandColor.opacity(0.10) : Color.clear)
+    .overlay {
+      RoundedRectangle(cornerRadius: 5)
+        .stroke(isSelected ? brandColor.opacity(0.72) : Color(nsColor: .separatorColor))
+    }
+    .clipShape(RoundedRectangle(cornerRadius: 5))
+  }
+}
+
 private struct ImportThemeSheet: View {
   @EnvironmentObject private var model: AppModel
   @Environment(\.dismiss) private var dismiss
@@ -1158,177 +1393,55 @@ private struct ImportThemeSheet: View {
   @State private var safeArea: ThemeSafeArea = .auto
   @State private var taskMode: ThemeTaskMode = .auto
   @State private var previewPage: ThemePreviewPage = .home
-  @State private var automaticFocus = true
-  @State private var focusX = 0.5
-  @State private var focusY = 0.5
-  @State private var previewAsset: ThemeImagePreviewAsset?
-  private let imageAspectRatio: Double
+  @State private var selectedRole: ThemeArtworkRole = .homeHero
+  @State private var artworkDrafts: [ThemeArtworkRole: ThemeArtworkDraft]
 
   init(selection: ImportSelection) {
     self.selection = selection
-    imageAspectRatio = themeImageAspectRatio(at: selection.imageURL) ?? (16.0 / 9.0)
     let suggested = selection.imageURL.deletingPathExtension().lastPathComponent
     _name = State(initialValue: suggested.isEmpty ? "我的主题" : suggested)
+    _artworkDrafts = State(initialValue: Dictionary(uniqueKeysWithValues:
+      ThemeArtworkRole.allCases.map { role in
+        (role, ThemeArtworkDraft(role: role, imageURL: selection.imageURL))
+      }
+    ))
   }
 
   var body: some View {
     VStack(spacing: 0) {
       HStack {
-        Text("自定义主题")
-          .font(.system(size: 19, weight: .semibold))
+        VStack(alignment: .leading, spacing: 2) {
+          Text("自定义主题")
+            .font(.system(size: 19, weight: .semibold))
+          Text("首张图片已用于三个位置，可分别更换并调整裁切")
+            .font(.caption)
+            .foregroundStyle(.secondary)
+        }
         Spacer()
         Label("仅保存在本机", systemImage: "lock.fill")
           .font(.caption)
           .foregroundStyle(.secondary)
       }
-      .padding(20)
+      .padding(.horizontal, 20)
+      .frame(height: 64)
 
       Divider()
 
-      ScrollView {
-        HStack(alignment: .top, spacing: 24) {
-          VStack(alignment: .leading, spacing: 10) {
-            Picker("预览页面", selection: $previewPage) {
-              ForEach(ThemePreviewPage.allCases) { option in
-                Label(option.title, systemImage: option.symbol).tag(option)
-              }
-            }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-
-            ThemeImportPreview(
-              image: previewAsset?.image,
-              analysis: previewAsset?.analysis,
-              page: previewPage,
-              appearance: appearance,
-              safeArea: safeArea,
-              taskMode: taskMode,
-              imageAspectRatio: imageAspectRatio,
-              automaticFocus: automaticFocus,
-              focusX: focusX,
-              focusY: focusY
-            )
-            .frame(width: 480, height: 270)
-            .animation(.easeInOut(duration: 0.16), value: previewPage)
-            .animation(.easeInOut(duration: 0.16), value: safeArea)
-            .animation(.easeInOut(duration: 0.16), value: taskMode)
-
-            Label(selection.imageURL.lastPathComponent, systemImage: "photo")
-              .font(.caption)
-              .foregroundStyle(.secondary)
-              .lineLimit(1)
-          }
-          .frame(width: 480, alignment: .leading)
-
-          VStack(alignment: .leading, spacing: 14) {
-            VStack(alignment: .leading, spacing: 6) {
-              FieldLabel("主题名称")
-              TextField("主题名称", text: $name)
-                .textFieldStyle(.roundedBorder)
-            }
-
-            VStack(alignment: .leading, spacing: 6) {
-              FieldLabel("外观")
-              Picker("外观", selection: $appearance) {
-                ForEach(ThemeAppearance.allCases) { option in Text(option.title).tag(option) }
-              }
-              .pickerStyle(.segmented)
-              .labelsHidden()
-              SettingHelpText(text: appearance.detail)
-            }
-
-            VStack(alignment: .leading, spacing: 6) {
-              FieldLabel("首页文字位置")
-              Picker("首页文字位置", selection: $safeArea) {
-                ForEach(ThemeSafeArea.allCases) { option in Text(option.title).tag(option) }
-              }
-              .pickerStyle(.segmented)
-              .labelsHidden()
-              SettingHelpText(text: safeAreaHelpText)
-            }
-
-            VStack(alignment: .leading, spacing: 6) {
-              FieldLabel("任务页背景")
-              Picker("任务页背景", selection: $taskMode) {
-                ForEach(ThemeTaskMode.allCases) { option in Text(option.title).tag(option) }
-              }
-              .pickerStyle(.segmented)
-              .labelsHidden()
-              SettingHelpText(text: taskMode.detail(forAspectRatio: imageAspectRatio))
-            }
-
-            Toggle("自动识别画面焦点", isOn: $automaticFocus)
-            if !automaticFocus {
-              VStack(spacing: 8) {
-                HStack {
-                  Text(horizontalFocusLocked ? "水平（由位置决定）" : "水平")
-                    .font(.caption)
-                    .frame(width: 104, alignment: .leading)
-                  Slider(value: $focusX, in: 0...1)
-                    .disabled(horizontalFocusLocked)
-                    .accessibilityLabel("水平焦点")
-                    .accessibilityValue("\(Int((focusX * 100).rounded()))%")
-                }
-                HStack {
-                  Text("垂直")
-                    .font(.caption)
-                    .frame(width: 104, alignment: .leading)
-                  Slider(value: $focusY, in: 0...1)
-                    .accessibilityLabel("垂直焦点")
-                    .accessibilityValue("\(Int((focusY * 100).rounded()))%")
-                }
-                if horizontalFocusLocked {
-                  Text("靠左或靠右会固定横向裁切；仍可调整垂直焦点。")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                }
-              }
-            }
-          }
-          .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .padding(20)
+      HStack(spacing: 0) {
+        settingsColumn
+          .frame(width: 318)
+        Divider()
+        previewColumn
+          .frame(maxWidth: .infinity, maxHeight: .infinity)
       }
 
       Divider()
-      HStack {
-        Button("取消") {
-          model.pendingImport = nil
-          dismiss()
-        }
-        .keyboardShortcut(.cancelAction)
-        .disabled(model.isBusy)
-        Label("请仅使用你有权使用的图片", systemImage: "checkmark.shield")
-          .font(.caption)
-          .foregroundStyle(.secondary)
-          .fixedSize(horizontal: false, vertical: true)
-        Spacer()
-        Button {
-          let options = ThemeImportOptions(
-            name: name,
-            appearance: appearance,
-            safeArea: safeArea,
-            taskMode: taskMode,
-            focusX: automaticFocus ? nil : focusX,
-            focusY: automaticFocus ? nil : focusY
-          )
-          Task { await model.importTheme(from: selection, options: options) }
-        } label: {
-          Label("导入并应用", systemImage: "checkmark")
-        }
-        .buttonStyle(.borderedProminent)
-        .keyboardShortcut(.defaultAction)
-        .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || model.isBusy)
-      }
-      .padding(16)
+      footer
     }
-    .frame(width: 920, height: 550)
+    .frame(width: 1100, height: 760)
     .onChange(of: safeArea) { _ in previewPage = .home }
     .onChange(of: taskMode) { _ in previewPage = .task }
-    .task(id: selection.imageURL.path) {
-      previewAsset = await loadThemeImagePreviewAsset(at: selection.imageURL)
-    }
+    .task(id: selection.imageURL.path) { await loadInitialPreview() }
     .interactiveDismissDisabled(model.isBusy)
     .overlay {
       if model.isBusy {
@@ -1337,24 +1450,336 @@ private struct ImportThemeSheet: View {
     }
   }
 
-  private var resolvedSafeArea: ThemeSafeArea {
-    safeArea.resolved(using: previewAsset?.analysis.safeArea)
+  private var settingsColumn: some View {
+    ScrollView {
+      VStack(alignment: .leading, spacing: 15) {
+        VStack(alignment: .leading, spacing: 6) {
+          FieldLabel("主题名称")
+          TextField("主题名称", text: $name)
+            .textFieldStyle(.roundedBorder)
+        }
+
+        VStack(alignment: .leading, spacing: 6) {
+          FieldLabel("外观")
+          Picker("外观", selection: $appearance) {
+            ForEach(ThemeAppearance.allCases) { option in Text(option.title).tag(option) }
+          }
+          .pickerStyle(.segmented)
+          .labelsHidden()
+          SettingHelpText(text: appearance.detail)
+        }
+
+        Divider()
+        FieldLabel("主题图片")
+        ForEach(ThemeArtworkRole.allCases) { role in
+          if let draft = artworkDrafts[role] {
+            ThemeArtworkSlotRow(
+              draft: draft,
+              isSelected: selectedRole == role,
+              onSelect: { select(role) },
+              onReplace: { replaceImage(for: role) }
+            )
+          }
+        }
+
+        Divider()
+        VStack(alignment: .leading, spacing: 6) {
+          FieldLabel("首页文字位置")
+          Picker("首页文字位置", selection: $safeArea) {
+            ForEach(ThemeSafeArea.allCases) { option in Text(option.title).tag(option) }
+          }
+          .labelsHidden()
+          SettingHelpText(text: safeAreaHelpText)
+        }
+
+        VStack(alignment: .leading, spacing: 6) {
+          FieldLabel("任务页背景方式")
+          Picker("任务页背景方式", selection: $taskMode) {
+            ForEach(ThemeTaskMode.allCases) { option in Text(option.title).tag(option) }
+          }
+          .labelsHidden()
+          SettingHelpText(text: taskMode.detail(forAspectRatio: taskImageAspectRatio))
+        }
+      }
+      .padding(18)
+    }
   }
 
-  private var horizontalFocusLocked: Bool {
-    resolvedSafeArea == .left || resolvedSafeArea == .right
+  private var previewColumn: some View {
+    VStack(alignment: .leading, spacing: 11) {
+      HStack {
+        Picker("预览页面", selection: $previewPage) {
+          ForEach(ThemePreviewPage.allCases) { option in
+            Label(option.title, systemImage: option.symbol).tag(option)
+          }
+        }
+        .pickerStyle(.segmented)
+        .labelsHidden()
+        .frame(maxWidth: 360)
+        Spacer()
+        Label("实时预览", systemImage: "eye")
+          .font(.caption)
+          .foregroundStyle(.secondary)
+      }
+
+      ThemeImportPreview(
+        artworks: previewArtworks,
+        page: previewPage,
+        appearance: appearance,
+        safeArea: safeArea,
+        taskMode: taskMode
+      )
+      .aspectRatio(16.0 / 9.0, contentMode: .fit)
+      .frame(maxWidth: .infinity, maxHeight: 318)
+      .animation(.easeInOut(duration: 0.16), value: previewPage)
+      .animation(.easeInOut(duration: 0.16), value: safeArea)
+      .animation(.easeInOut(duration: 0.16), value: taskMode)
+
+      Divider()
+
+      HStack(alignment: .firstTextBaseline) {
+        VStack(alignment: .leading, spacing: 2) {
+          Text(selectedRole.title)
+            .font(.system(size: 14, weight: .semibold))
+          Text(selectedRole.detail)
+            .font(.caption)
+            .foregroundStyle(.secondary)
+        }
+        Spacer()
+        Toggle("自动焦点", isOn: automaticFocusBinding)
+          .toggleStyle(.switch)
+          .controlSize(.small)
+        Button("居中") { centerSelectedArtwork() }
+          .controlSize(.small)
+      }
+
+      ThemeCropEditor(
+        image: selectedDraft?.previewAsset?.image,
+        focus: selectedDraft?.effectiveFocus ?? ThemePreviewFocus(x: 0.5, y: 0.5),
+        zoom: selectedDraft?.zoom ?? 1.0,
+        accessibilityName: selectedRole.title,
+        onFocusChanged: updateSelectedFocus
+      )
+      .aspectRatio(selectedRole.previewAspectRatio, contentMode: .fit)
+      .frame(maxWidth: .infinity, maxHeight: 190)
+
+      HStack(spacing: 8) {
+        Label("拖动调整位置", systemImage: "hand.draw")
+          .help(focusStatusText)
+        Spacer()
+        Text("缩放")
+        Button { adjustSelectedZoom(by: -0.10) } label: {
+          Image(systemName: "minus")
+        }
+        .buttonStyle(.borderless)
+        .frame(width: 22, height: 22)
+        .disabled((selectedDraft?.zoom ?? 1.0) <= 1.0)
+        .help("缩小图片")
+        .accessibilityLabel("缩小\(selectedRole.title)")
+
+        Slider(value: zoomBinding, in: 1.0...3.0, step: 0.05)
+          .frame(width: 150)
+          .help("拖动滑杆调整\(selectedRole.title)缩放")
+          .accessibilityLabel("\(selectedRole.title)缩放")
+          .accessibilityValue(zoomStatusText)
+
+        Button { adjustSelectedZoom(by: 0.10) } label: {
+          Image(systemName: "plus")
+        }
+        .buttonStyle(.borderless)
+        .frame(width: 22, height: 22)
+        .disabled((selectedDraft?.zoom ?? 1.0) >= 3.0)
+        .help("放大图片")
+        .accessibilityLabel("放大\(selectedRole.title)")
+
+        Text(zoomStatusText)
+          .monospacedDigit()
+          .frame(width: 46, alignment: .trailing)
+      }
+      .font(.caption)
+      .foregroundStyle(.secondary)
+    }
+    .padding(18)
+  }
+
+  private var footer: some View {
+    HStack {
+      Button("取消") {
+        model.pendingImport = nil
+        dismiss()
+      }
+      .keyboardShortcut(.cancelAction)
+      .disabled(model.isBusy)
+      Label("请仅使用你有权使用的图片", systemImage: "checkmark.shield")
+        .font(.caption)
+        .foregroundStyle(.secondary)
+      Spacer()
+      Button {
+        guard let artworks = importArtworks else { return }
+        let options = ThemeImportOptions(
+          name: name,
+          appearance: appearance,
+          safeArea: safeArea,
+          taskMode: taskMode,
+          artworks: artworks
+        )
+        Task { await model.importTheme(from: selection, options: options) }
+      } label: {
+        Label("导入并应用", systemImage: "checkmark")
+      }
+      .buttonStyle(.borderedProminent)
+      .keyboardShortcut(.defaultAction)
+      .disabled(!canImport || model.isBusy)
+    }
+    .padding(.horizontal, 16)
+    .frame(height: 58)
+  }
+
+  private var selectedDraft: ThemeArtworkDraft? { artworkDrafts[selectedRole] }
+
+  private var previewArtworks: [ThemeArtworkRole: ThemeArtworkPreview] {
+    Dictionary(uniqueKeysWithValues: artworkDrafts.map { role, draft in
+      (role, ThemeArtworkPreview(
+        image: draft.previewAsset?.image,
+        analysis: draft.previewAsset?.analysis,
+        focus: draft.effectiveFocus,
+        aspectRatio: draft.aspectRatio,
+        zoom: draft.zoom
+      ))
+    })
+  }
+
+  private var taskImageAspectRatio: Double {
+    artworkDrafts[.taskBackground]?.aspectRatio ?? ThemeArtworkRole.taskBackground.previewAspectRatio
+  }
+
+  private var importArtworks: ThemeImportArtworks? {
+    guard let homeHero = artworkDrafts[.homeHero]?.importArtwork,
+      let homeBackground = artworkDrafts[.homeBackground]?.importArtwork,
+      let taskBackground = artworkDrafts[.taskBackground]?.importArtwork
+    else { return nil }
+    return ThemeImportArtworks(
+      homeHero: homeHero,
+      homeBackground: homeBackground,
+      taskBackground: taskBackground
+    )
+  }
+
+  private var canImport: Bool {
+    !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+      && ThemeArtworkRole.allCases.allSatisfy { artworkDrafts[$0]?.previewAsset != nil }
+  }
+
+  private var automaticFocusBinding: Binding<Bool> {
+    Binding(
+      get: { selectedDraft?.automaticFocus ?? true },
+      set: { setAutomaticFocus($0, for: selectedRole) }
+    )
+  }
+
+  private var zoomBinding: Binding<Double> {
+    Binding(
+      get: { selectedDraft?.zoom ?? 1.0 },
+      set: { setSelectedZoom($0) }
+    )
+  }
+
+  private var zoomStatusText: String {
+    "\(Int(((selectedDraft?.zoom ?? 1.0) * 100).rounded()))%"
+  }
+
+  private var focusStatusText: String {
+    guard let draft = selectedDraft else { return "" }
+    if draft.automaticFocus {
+      return draft.previewAsset == nil ? "正在分析焦点" : "已自动识别焦点"
+    }
+    let focus = draft.effectiveFocus
+    return "水平 \(Int((focus.x * 100).rounded()))% · 垂直 \(Int((focus.y * 100).rounded()))%"
+  }
+
+  private var resolvedSafeArea: ThemeSafeArea {
+    safeArea.resolved(using: artworkDrafts[.homeHero]?.previewAsset?.analysis.safeArea)
   }
 
   private var safeAreaHelpText: String {
     guard safeArea == .auto else { return safeArea.detail }
-    guard previewAsset != nil else { return "正在分析图片，完成后会显示预计的首页文字位置。" }
+    guard artworkDrafts[.homeHero]?.previewAsset != nil else {
+      return "正在分析首页顶部图，完成后会显示预计的文字位置。"
+    }
     let position: String
     switch resolvedSafeArea {
     case .left: position = "左侧"
     case .right: position = "右侧"
     default: position = "中间"
     }
-    return "自动推荐：预计将首页文字放在\(position)；应用时会再次分析。"
+    return "自动推荐：预计将首页文字放在\(position)。"
+  }
+
+  private func select(_ role: ThemeArtworkRole) {
+    selectedRole = role
+    previewPage = role == .taskBackground ? .task : .home
+  }
+
+  private func replaceImage(for role: ThemeArtworkRole) {
+    guard let url = model.selectThemeImage(title: "选择\(role.title)") else { return }
+    artworkDrafts[role] = ThemeArtworkDraft(role: role, imageURL: url)
+    select(role)
+    Task { await loadPreview(for: role, at: url) }
+  }
+
+  private func setAutomaticFocus(_ enabled: Bool, for role: ThemeArtworkRole) {
+    guard var draft = artworkDrafts[role] else { return }
+    if !enabled, draft.automaticFocus {
+      let focus = draft.effectiveFocus
+      draft.focusX = focus.x
+      draft.focusY = focus.y
+    }
+    draft.automaticFocus = enabled
+    artworkDrafts[role] = draft
+  }
+
+  private func centerSelectedArtwork() {
+    guard var draft = selectedDraft else { return }
+    draft.automaticFocus = false
+    draft.focusX = 0.5
+    draft.focusY = 0.5
+    artworkDrafts[selectedRole] = draft
+  }
+
+  private func adjustSelectedZoom(by delta: Double) {
+    setSelectedZoom((selectedDraft?.zoom ?? 1.0) + delta)
+  }
+
+  private func setSelectedZoom(_ zoom: Double) {
+    guard var draft = selectedDraft else { return }
+    draft.zoom = ThemeCropMath.clampZoom(zoom)
+    artworkDrafts[selectedRole] = draft
+  }
+
+  private func updateSelectedFocus(_ focus: ThemePreviewFocus) {
+    guard var draft = selectedDraft else { return }
+    draft.automaticFocus = false
+    draft.focusX = ThemeCropMath.clamp(focus.x)
+    draft.focusY = ThemeCropMath.clamp(focus.y)
+    artworkDrafts[selectedRole] = draft
+  }
+
+  private func loadInitialPreview() async {
+    guard let asset = await loadThemeImagePreviewAsset(at: selection.imageURL) else { return }
+    for role in ThemeArtworkRole.allCases {
+      guard var draft = artworkDrafts[role], draft.imageURL == selection.imageURL,
+        draft.previewAsset == nil
+      else { continue }
+      draft.previewAsset = asset
+      artworkDrafts[role] = draft
+    }
+  }
+
+  private func loadPreview(for role: ThemeArtworkRole, at url: URL) async {
+    let asset = await loadThemeImagePreviewAsset(at: url)
+    guard var draft = artworkDrafts[role], draft.imageURL == url else { return }
+    draft.previewAsset = asset
+    artworkDrafts[role] = draft
   }
 }
 

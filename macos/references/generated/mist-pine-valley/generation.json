@@ -1,0 +1,26 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-07-18",
+  "tool": "OpenAI built-in imagegen",
+  "referenceImagesUsed": false,
+  "similarityReview": "passed",
+  "source": {
+    "path": "master.png",
+    "sha256": "c51c579ae4d95b205286d67317e43f31f372124cef55b838283a5aa4d24f6c00"
+  },
+  "derivation": "../derive-theme-assets.sh -> preset-amber-dusk",
+  "promptLines": [
+    "Use case: photorealistic-natural",
+    "Asset type: Paletide desktop theme master artwork, landscape environmental background",
+    "Primary request: an original secluded fir valley at first light, with a narrow waterfall descending through moss-covered stone into a misty stream",
+    "Scene/backdrop: imaginary temperate mountain valley, layered fir silhouettes, delicate ferns, rounded moss stones, soft low fog; no identifiable real location",
+    "Subject: waterfall, detailed foliage, and sunlit rocks concentrated along the rightmost 38 percent and lower-right edge",
+    "Style/medium: photorealistic natural landscape with restrained editorial color grading, realistic moss and water texture, no fantasy elements",
+    "Composition/framing: wide 16:10 landscape; full canvas works as a light desktop background; left 55 percent and central work zone are luminous low-detail morning mist with subtle depth; upper-middle horizontal band remains visually complete for a 4.5:1 homepage banner crop; no high-contrast branches crossing the center",
+    "Lighting/mood: soft early morning rays through fog, restorative, quiet and focused",
+    "Color palette: cool fir green, pale mist gray, soft ivory sunlight, muted golden moss and a small clear-water blue accent; natural multi-color balance",
+    "Materials/textures: wet stone, fine moss, gentle water ripples, atmospheric haze",
+    "Constraints: original location; no input-image imitation; no people, animals, buildings, signs, text, logos, watermarks, UI, roads, famous landmarks, or third-party marks",
+    "Avoid: tourism photography cliches, oversaturated HDR, dark green monochrome, dramatic central waterfall, busy detail behind left and center UI areas"
+  ]
+}

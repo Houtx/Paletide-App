@@ -73,6 +73,7 @@ fi
 "$NODE" "$ROOT/scripts/verify-assets.mjs" "$ROOT"
 "$ROOT/tests/package-macos-app.test.sh"
 "$NODE" "$ROOT/tests/image-metadata.test.mjs"
+"$NODE" "$ROOT/tests/bundled-presets.test.mjs"
 "$NODE" "$ROOT/tests/injector-bootstrap.test.mjs"
 "$NODE" "$ROOT/tests/renderer-inject.test.mjs"
 "$NODE" "$ROOT/tests/theme-stage.test.mjs"
@@ -220,6 +221,8 @@ fi
   seed_bundled_presets
   [ -f "$themes/preset-midnight-aurora/theme.json" ] || exit 1
   [ -f "$themes/preset-midnight-aurora/background.jpg" ] || exit 1
+  [ -f "$themes/preset-midnight-aurora/home-hero.jpg" ] || exit 1
+  [ -f "$themes/preset-midnight-aurora/task-background.jpg" ] || exit 1
   [ -f "$themes/custom-keepme/theme.json" ] || exit 1
   seeded="$(/usr/bin/find "$themes" -maxdepth 1 -type d -name "preset-*" | /usr/bin/wc -l | /usr/bin/tr -d " ")"
   [ "$seeded" -ge 4 ] || exit 1
@@ -240,11 +243,12 @@ MIGRATION_HOME="$TMP/migration-home"
   refresh_active_bundled_preset
   /usr/bin/cmp -s "$THEME_DIR/background.jpg" \
     "$STATE_ROOT/themes/preset-romantic-rose/background.jpg"
-  "$NODE" -e "
-    const fs = require(\"node:fs\");
-    const value = JSON.parse(fs.readFileSync(process.argv[1], \"utf8\"));
-    if (value.id !== \"preset-romantic-rose\" || value.name !== \"珊瑚流光\") process.exit(1);
-  " "$THEME_DIR/theme.json"
+  /usr/bin/cmp -s "$THEME_DIR/home-hero.jpg" \
+    "$STATE_ROOT/themes/preset-romantic-rose/home-hero.jpg"
+  /usr/bin/cmp -s "$THEME_DIR/task-background.jpg" \
+    "$STATE_ROOT/themes/preset-romantic-rose/task-background.jpg"
+  /usr/bin/cmp -s "$THEME_DIR/theme.json" \
+    "$STATE_ROOT/themes/preset-romantic-rose/theme.json"
 ' _ "$ROOT"
 
 # Theme switches stage files and publish theme.json last, preserving a complete
@@ -322,6 +326,83 @@ ACTIVE_IMPORTED_ID="$("$NODE" -e '
   process.stdout.write(JSON.parse(fs.readFileSync(process.argv[1], "utf8")).id);
 ' "$IMPORT_STATE/theme/theme.json")"
 [ "$ACTIVE_IMPORTED_ID" = "$IMPORTED_ID" ]
+
+# Layered imports keep three independently focused images, while the root image
+# remains the home background for old-engine fallback.
+if /usr/bin/env HOME="$IMPORT_HOME" NODE="$NODE" \
+  "$ROOT/scripts/load-image-theme-macos.sh" \
+  --file "$ROOT/assets/portal-hero.png" \
+  --home-hero-zoom 1.5 --no-apply >/dev/null 2>&1; then
+  printf 'Layered import unexpectedly accepted zoom without its role image.\n' >&2
+  exit 1
+fi
+if /usr/bin/env HOME="$IMPORT_HOME" NODE="$NODE" \
+  "$ROOT/scripts/load-image-theme-macos.sh" \
+  --file "$ROOT/assets/portal-hero.png" \
+  --home-hero-zoom '' --no-apply >/dev/null 2>&1; then
+  printf 'Layered import unexpectedly accepted an empty zoom value.\n' >&2
+  exit 1
+fi
+/usr/bin/env HOME="$IMPORT_HOME" NODE="$NODE" \
+  "$ROOT/scripts/load-image-theme-macos.sh" \
+  --home-hero-file "$ROOT/assets/portal-hero.png" \
+  --home-background-file "$ROOT/presets/preset-amber-dusk/background.jpg" \
+  --task-background-file "$ROOT/presets/preset-forest-mist/background.jpg" \
+  --home-hero-focus-x 0.82 --home-hero-focus-y 0.41 \
+  --home-background-focus-x 0.61 --home-background-focus-y 0.53 \
+  --task-background-focus-x 0.34 --task-background-focus-y 0.72 \
+  --home-hero-zoom 1 --home-background-zoom 1.75 \
+  --task-background-zoom 3 \
+  --name '三层主题' --appearance auto --safe-area left \
+  --task-mode ambient --no-apply >/dev/null
+LAYERED_IMPORTED_DIR="$("$NODE" -e '
+  const fs = require("node:fs");
+  const path = require("node:path");
+  const root = process.argv[1];
+  for (const entry of fs.readdirSync(root)) {
+    const directory = path.join(root, entry);
+    try {
+      const theme = JSON.parse(fs.readFileSync(path.join(directory, "theme.json"), "utf8"));
+      if (theme.name === "三层主题") { process.stdout.write(directory); break; }
+    } catch {}
+  }
+' "$IMPORT_STATE/themes")"
+[ -n "$LAYERED_IMPORTED_DIR" ]
+for image in home-hero.jpg home-background.jpg task-background.jpg; do
+  [ -s "$LAYERED_IMPORTED_DIR/$image" ]
+done
+"$NODE" -e '
+  const fs = require("node:fs");
+  const theme = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+  if (theme.image !== "home-background.jpg") process.exit(1);
+  const expected = {
+    homeHero: ["home-hero.jpg", 0.82, 0.41, 1],
+    homeBackground: ["home-background.jpg", 0.61, 0.53, 1.75],
+    taskBackground: ["task-background.jpg", 0.34, 0.72, 3],
+  };
+  for (const [role, [image, focusX, focusY, zoom]] of Object.entries(expected)) {
+    const actual = theme.artworks?.[role];
+    if (actual?.image !== image || actual.focusX !== focusX || actual.focusY !== focusY
+      || actual.zoom !== zoom) process.exit(1);
+  }
+' "$LAYERED_IMPORTED_DIR/theme.json"
+LAYERED_CHECK="$("$NODE" "$ROOT/scripts/injector.mjs" --check-payload --theme-dir "$LAYERED_IMPORTED_DIR")"
+"$NODE" -e '
+  const value = JSON.parse(process.argv[1]);
+  if (!value.pass || value.themeName !== "三层主题" || value.imageBytes < 1) process.exit(1);
+  const expectedZooms = { homeHero: 1, homeBackground: 1.75, taskBackground: 3 };
+  for (const role of ["homeHero", "homeBackground", "taskBackground"]) {
+    if (!value.artworkMetadata?.[role] || !value.artworkKeys?.[role]) process.exit(1);
+    if (value.artworks?.[role]?.zoom !== expectedZooms[role]) process.exit(1);
+  }
+' "$LAYERED_CHECK"
+LAYERED_IMPORTED_ID="$(/usr/bin/basename "$LAYERED_IMPORTED_DIR")"
+/usr/bin/env HOME="$IMPORT_HOME" NODE="$NODE" \
+  "$ROOT/scripts/switch-theme-macos.sh" --id "$LAYERED_IMPORTED_ID" --no-apply >/dev/null
+for image in home-hero.jpg home-background.jpg task-background.jpg theme.json; do
+  [ -s "$IMPORT_STATE/theme/$image" ]
+done
+[ ! -e "$IMPORT_STATE/theme/background.jpg" ]
 
 RUNTIME_HOME="$TMP/runtime-home"
 RUNTIME_STATE_ROOT="$RUNTIME_HOME/Library/Application Support/CodexDreamSkinStudio"
@@ -558,11 +639,13 @@ PAYLOAD_JSON="$("$NODE" "$ROOT/scripts/injector.mjs" --check-payload --theme-dir
   const theme = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
   if (theme.appearance !== "auto") process.exit(1);
   if (theme.art?.safeArea !== "auto" || theme.art?.taskMode !== "auto") process.exit(1);
-  if (Object.hasOwn(theme.art, "focusX") || Object.hasOwn(theme.art, "focusY")) process.exit(1);
+  if (Object.hasOwn(theme.art, "focusX") || Object.hasOwn(theme.art, "focusY")
+    || Object.hasOwn(theme.art, "zoom") || Object.hasOwn(theme, "artworks")) process.exit(1);
 ' "$TMP/theme/theme.json"
 "$NODE" -e '
   const value = JSON.parse(process.argv[1]);
   if (!value.pass || value.themeName !== "测试主题" || value.imageBytes < 1) process.exit(1);
+  if (value.artworks !== null) process.exit(1);
   if (value.artMetadata?.width !== 2168 || value.artMetadata?.height !== 725) process.exit(1);
   if (!value.artMetadata.wide || value.artMetadata.aspect !== "ultrawide") process.exit(1);
   if (!Number.isFinite(value.timings?.buildMs) || value.timings.buildMs < 0) process.exit(1);
@@ -600,6 +683,17 @@ assert_write_theme_rejected safe-area --safe-area edge
 assert_write_theme_rejected task-mode --task-mode fullscreen
 assert_write_theme_rejected focus-x --focus-x -0.01
 assert_write_theme_rejected focus-y --focus-y 1.01
+assert_write_theme_rejected orphan-home-hero-focus --home-hero-focus-x 0.5
+assert_write_theme_rejected orphan-home-hero-zoom --home-hero-zoom 1.5
+assert_write_theme_rejected home-hero-zoom-low \
+  --home-hero-image background.png --home-background-image background.png \
+  --task-background-image background.png --home-hero-zoom 0.9999
+assert_write_theme_rejected home-background-zoom-high \
+  --home-hero-image background.png --home-background-image background.png \
+  --task-background-image background.png --home-background-zoom 3.0001
+assert_write_theme_rejected task-background-zoom-nonfinite \
+  --home-hero-image background.png --home-background-image background.png \
+  --task-background-image background.png --task-background-zoom NaN
 assert_write_theme_rejected name-control --name $'unsafe\nname'
 assert_write_theme_rejected tagline-control --tagline $'unsafe\rtagline'
 assert_write_theme_rejected quote-control --quote $'unsafe\033quote'
@@ -622,6 +716,22 @@ fi
     "task-mode": (theme) => { theme.art.taskMode = "fullscreen"; },
     "focus-x": (theme) => { theme.art.focusX = -0.01; },
     "focus-y": (theme) => { theme.art.focusY = 1.01; },
+    "legacy-zoom": (theme) => { theme.art.zoom = 3.0001; },
+    "home-hero-focus": (theme) => {
+      theme.artworks = { homeHero: { image: "background.png", focusX: 1.01 } };
+    },
+    "home-hero-zoom-low": (theme) => {
+      theme.artworks = { homeHero: { image: "background.png", zoom: 0.9999 } };
+    },
+    "home-background-zoom-high": (theme) => {
+      theme.artworks = { homeBackground: { image: "background.png", zoom: 3.0001 } };
+    },
+    "task-background-zoom-null": (theme) => {
+      theme.artworks = { taskBackground: { image: "background.png", zoom: null } };
+    },
+    "orphan-home-hero-zoom": (theme) => {
+      theme.artworks = { homeHero: { zoom: 1.5 } };
+    },
     "name-control": (theme) => { theme.name = "unsafe\nname"; },
   };
   for (const [name, mutate] of Object.entries(cases)) {
@@ -633,7 +743,10 @@ fi
     fs.writeFileSync(configPath, `${JSON.stringify(theme, null, 2)}\n`);
   }
 ' "$TMP/explicit-theme" "$TMP/invalid-payloads"
-for invalid_case in appearance safe-area task-mode focus-x focus-y name-control; do
+for invalid_case in \
+  appearance safe-area task-mode focus-x focus-y legacy-zoom home-hero-focus \
+  home-hero-zoom-low home-background-zoom-high task-background-zoom-null \
+  orphan-home-hero-zoom name-control; do
   if INVALID_OUTPUT="$(
     "$NODE" "$ROOT/scripts/injector.mjs" --check-payload \
       --theme-dir "$TMP/invalid-payloads/$invalid_case" 2>&1
@@ -647,6 +760,12 @@ for invalid_case in appearance safe-area task-mode focus-x focus-y name-control;
     task-mode) EXPECTED_INVALID_FIELD='art.taskMode' ;;
     focus-x) EXPECTED_INVALID_FIELD='art.focusX' ;;
     focus-y) EXPECTED_INVALID_FIELD='art.focusY' ;;
+    legacy-zoom) EXPECTED_INVALID_FIELD='art.zoom' ;;
+    home-hero-focus) EXPECTED_INVALID_FIELD='artworks.homeHero.focusX' ;;
+    home-hero-zoom-low) EXPECTED_INVALID_FIELD='artworks.homeHero.zoom' ;;
+    home-background-zoom-high) EXPECTED_INVALID_FIELD='artworks.homeBackground.zoom' ;;
+    task-background-zoom-null) EXPECTED_INVALID_FIELD='artworks.taskBackground.zoom' ;;
+    orphan-home-hero-zoom) EXPECTED_INVALID_FIELD='artworks.homeHero.image' ;;
     name-control) EXPECTED_INVALID_FIELD='name' ;;
   esac
   /usr/bin/printf '%s\n' "$INVALID_OUTPUT" | /usr/bin/grep -F -q \
@@ -718,6 +837,28 @@ if OVERSIZED_DIMENSION_OUTPUT="$(
 fi
 /usr/bin/printf '%s\n' "$OVERSIZED_DIMENSION_OUTPUT" | /usr/bin/grep -F -q \
   'invalid or exceeds the 16384px / 50MP safety limit'
+
+OVERSIZED_TOTAL_THEME="$TMP/oversized-total-theme"
+/bin/mkdir -p "$OVERSIZED_TOTAL_THEME"
+"$NODE" -e '
+  const fs = require("node:fs");
+  const path = require("node:path");
+  for (const image of ["home-hero.png", "home-background.png", "task-background.png"]) {
+    fs.closeSync(fs.openSync(path.join(process.argv[1], image), "w"));
+    fs.truncateSync(path.join(process.argv[1], image), 11 * 1024 * 1024);
+  }
+' "$OVERSIZED_TOTAL_THEME"
+/usr/bin/printf '%s\n' \
+  '{"schemaVersion":1,"id":"oversized-total","image":"home-background.png","artworks":{"homeHero":{"image":"home-hero.png"},"homeBackground":{"image":"home-background.png"},"taskBackground":{"image":"task-background.png"}}}' \
+  > "$OVERSIZED_TOTAL_THEME/theme.json"
+if OVERSIZED_TOTAL_OUTPUT="$(
+  "$NODE" "$ROOT/scripts/injector.mjs" --check-payload --theme-dir "$OVERSIZED_TOTAL_THEME" 2>&1
+)"; then
+  printf 'Injector unexpectedly accepted layered images over the aggregate size limit.\n' >&2
+  exit 1
+fi
+/usr/bin/printf '%s\n' "$OVERSIZED_TOTAL_OUTPUT" | /usr/bin/grep -F -q \
+  'Theme images must be no larger than 33554432 bytes in total'
 
 # reset-demo must reject realpath aliases back into its own project, including
 # case aliases on the default case-insensitive macOS filesystem.
@@ -880,7 +1021,7 @@ CRLF_BACKUP="$TMP/config-crlf-backup.json"
 "$NODE" "$ROOT/scripts/theme-config.mjs" restore "$CRLF_CONFIG" "$CRLF_BACKUP" >/dev/null
 /usr/bin/cmp -s "$CRLF_CONFIG" "$TMP/original-crlf.toml"
 
-/usr/bin/env -u HOME /bin/bash -c '. "$1/scripts/common-macos.sh"; [ -n "$HOME" ] && [ "$SKIN_VERSION" = "1.5.2" ]' _ "$ROOT"
+/usr/bin/env -u HOME /bin/bash -c '. "$1/scripts/common-macos.sh"; [ -n "$HOME" ] && [ "$SKIN_VERSION" = "1.6.5" ]' _ "$ROOT"
 
 # Cancellation and timeout must stop the entire shell command tree without
 # blocking the SwiftUI main actor.
@@ -915,6 +1056,25 @@ PREVIEW_ANALYSIS_TEST="$TMP/theme-preview-analysis-test"
   -o "$PREVIEW_ANALYSIS_TEST"
 "$PREVIEW_ANALYSIS_TEST"
 
+ARTWORK_MODEL_TEST="$TMP/theme-artwork-model-test"
+/usr/bin/xcrun swiftc \
+  -swift-version 5 \
+  -parse-as-library \
+  "$ROOT/app/Sources/Models.swift" \
+  "$ROOT/tests/theme-artwork-model.test.swift" \
+  -o "$ARTWORK_MODEL_TEST"
+"$ARTWORK_MODEL_TEST"
+
+CROP_MATH_TEST="$TMP/theme-crop-math-test"
+/usr/bin/xcrun swiftc \
+  -swift-version 5 \
+  -parse-as-library \
+  "$ROOT/app/Sources/Models.swift" \
+  "$ROOT/app/Sources/ThemeCropMath.swift" \
+  "$ROOT/tests/theme-crop-math.test.swift" \
+  -o "$CROP_MATH_TEST"
+"$CROP_MATH_TEST"
+
 SETUP_GATE_TEST="$TMP/component-setup-gate-test"
 /usr/bin/xcrun swiftc \
   -swift-version 5 \
@@ -924,6 +1084,16 @@ SETUP_GATE_TEST="$TMP/component-setup-gate-test"
   "$ROOT/tests/component-setup-gate.test.swift" \
   -o "$SETUP_GATE_TEST"
 "$SETUP_GATE_TEST"
+
+THEME_LIBRARY_MERGE_TEST="$TMP/theme-library-merge-test"
+/usr/bin/xcrun swiftc \
+  -swift-version 5 \
+  -parse-as-library \
+  "$ROOT/app/Sources/Models.swift" \
+  "$ROOT/app/Sources/EngineController.swift" \
+  "$ROOT/tests/theme-library-merge.test.swift" \
+  -o "$THEME_LIBRARY_MERGE_TEST"
+"$THEME_LIBRARY_MERGE_TEST"
 
 [ "$(/usr/bin/grep -F -c 'guard requireComponentsReady() else { return }' \
   "$ROOT/app/Sources/AppModel.swift")" -eq 3 ]
@@ -945,26 +1115,19 @@ TEST_APP="$TMP/Paletide.app"
 /usr/bin/codesign --verify --deep --strict "$TEST_APP"
 [ -f "$TEST_APP/Contents/Resources/AppIcon.icns" ]
 [ -x "$TEST_APP/Contents/Resources/engine/scripts/start-dream-skin-macos.sh" ]
-[ -f "$TEST_APP/Contents/Resources/engine/presets/preset-romantic-rose/theme.json" ]
 [ -f "$TEST_APP/Contents/Resources/engine/ASSET_MANIFEST.json" ]
 [ -f "$TEST_APP/Contents/Resources/engine/PRIVACY.md" ]
 [ -f "$TEST_APP/Contents/Resources/engine/ASSET_LICENSES.md" ]
 [ -f "$TEST_APP/Contents/Resources/engine/THIRD_PARTY_NOTICES.md" ]
+[ -f "$TEST_APP/Contents/Resources/engine/references/asset-provenance.md" ]
+[ ! -e "$TEST_APP/Contents/Resources/engine/references/generated" ]
 [ ! -e "$TEST_APP/Contents/Resources/engine/app" ]
 [ ! -e "$TEST_APP/Contents/Resources/engine/scripts/build-release.sh" ]
 [ ! -e "$TEST_APP/Contents/Resources/engine/scripts/generate-dmg-background.swift" ]
 [ ! -e "$TEST_APP/Contents/Resources/engine/scripts/layout-dmg.applescript" ]
 [ ! -e "$TEST_APP/Contents/Resources/engine/scripts/verify-assets.mjs" ]
-"$NODE" -e '
-  const fs = require("node:fs");
-  const crypto = require("node:crypto");
-  const root = process.argv[1];
-  const theme = JSON.parse(fs.readFileSync(`${root}/presets/preset-romantic-rose/theme.json`, "utf8"));
-  if (theme.name !== "珊瑚流光") process.exit(1);
-  const hash = crypto.createHash("sha256")
-    .update(fs.readFileSync(`${root}/presets/preset-romantic-rose/background.jpg`)).digest("hex");
-  if (hash === "ada9d14333d0b8a08ce59d64bed1ffc33e6503ed3b141ab4dc9d1721c47af192") process.exit(1);
-' "$TEST_APP/Contents/Resources/engine"
+"$NODE" "$ROOT/tests/packaged-assets.test.mjs" \
+  "$TEST_APP/Contents/Resources/engine"
 
 "$ROOT/scripts/doctor-macos.sh" >/dev/null
 

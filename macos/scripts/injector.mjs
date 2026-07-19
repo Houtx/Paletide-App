@@ -8,10 +8,12 @@ import { readImageMetadata } from "./image-metadata.mjs";
 const scriptPath = fileURLToPath(import.meta.url);
 const here = path.dirname(scriptPath);
 const root = path.resolve(here, "..");
-const SKIN_VERSION = "1.5.2";
+const SKIN_VERSION = "1.6.5";
 const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "[::1]"]);
 const CDP_ID_PATTERN = /^[A-Za-z0-9._-]{1,200}$/;
 const MAX_ART_BYTES = 16 * 1024 * 1024;
+const MAX_TOTAL_ART_BYTES = 32 * 1024 * 1024;
+const ARTWORK_ROLES = ["homeHero", "homeBackground", "taskBackground"];
 let staticPayloadAssets = null;
 
 function parseArgs(argv) {
@@ -303,10 +305,16 @@ async function loadTheme(themeDir) {
   if (raw.schemaVersion !== 1 || typeof raw.image !== "string" || !raw.image) {
     throw new Error(`${configPath} has an unsupported schema or image field`);
   }
-  if (/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/u.test(raw.image)) {
-    throw new Error(`${configPath} has an invalid image field`);
-  }
-  if (path.basename(raw.image) !== raw.image) throw new Error("Theme image must stay inside its theme directory");
+  const imageName = (value, name) => {
+    if (typeof value !== "string" || !value
+      || /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/u.test(value)) {
+      throw new Error(`${configPath} has an invalid ${name} field`);
+    }
+    if (path.basename(value) !== value) throw new Error("Theme image must stay inside its theme directory");
+    if (value === "theme.json") throw new Error("Theme image must not replace theme.json");
+    return value;
+  };
+  imageName(raw.image, "image");
   const text = (value, fallback, max, name) => {
     if (value === undefined) return fallback;
     if (typeof value !== "string" || /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/u.test(value)) {
@@ -335,6 +343,13 @@ async function loadTheme(themeDir) {
     }
     return value;
   };
+  const zoom = (value, name) => {
+    if (value === undefined) return undefined;
+    if (typeof value !== "number" || !Number.isFinite(value) || value < 1 || value > 3) {
+      throw new Error(`${configPath} has an invalid ${name} field`);
+    }
+    return value;
+  };
   const rawColors = raw.colors && typeof raw.colors === "object" && !Array.isArray(raw.colors)
     ? raw.colors : null;
   const colorKeys = [
@@ -349,9 +364,32 @@ async function loadTheme(themeDir) {
   const art = {
     focusX: unit(rawArt.focusX, "art.focusX"),
     focusY: unit(rawArt.focusY, "art.focusY"),
+    zoom: zoom(rawArt.zoom, "art.zoom"),
     safeArea: choice(rawArt.safeArea, "art.safeArea", ["auto", "left", "right", "center", "none"]),
     taskMode: choice(rawArt.taskMode, "art.taskMode", ["auto", "ambient", "banner", "off"]),
   };
+  if (raw.artworks !== undefined && (
+    !raw.artworks || typeof raw.artworks !== "object" || Array.isArray(raw.artworks)
+  )) {
+    throw new Error(`${configPath} has an invalid artworks field`);
+  }
+  const artworks = {};
+  for (const role of ARTWORK_ROLES) {
+    const rawArtwork = raw.artworks?.[role];
+    if (rawArtwork === undefined) continue;
+    if (!rawArtwork || typeof rawArtwork !== "object" || Array.isArray(rawArtwork)) {
+      throw new Error(`${configPath} has an invalid artworks.${role} field`);
+    }
+    artworks[role] = {
+      image: imageName(rawArtwork.image, `artworks.${role}.image`),
+    };
+    const focusX = unit(rawArtwork.focusX, `artworks.${role}.focusX`);
+    const focusY = unit(rawArtwork.focusY, `artworks.${role}.focusY`);
+    const artworkZoom = zoom(rawArtwork.zoom, `artworks.${role}.zoom`);
+    if (focusX !== undefined) artworks[role].focusX = focusX;
+    if (focusY !== undefined) artworks[role].focusY = focusY;
+    if (artworkZoom !== undefined) artworks[role].zoom = artworkZoom;
+  }
   const themeName = text(raw.name, "Paletide", 80, "name");
   const brandSubtitle = text(raw.brandSubtitle, "PALETIDE", 80, "brandSubtitle");
   const statusText = text(raw.statusText, "PALETIDE ACTIVE", 80, "statusText");
@@ -388,47 +426,77 @@ async function loadTheme(themeDir) {
   if (Object.values(art).some((value) => value !== undefined)) {
     theme.art = Object.fromEntries(Object.entries(art).filter(([, value]) => value !== undefined));
   }
-  const requestedImagePath = path.join(assetsRoot, theme.image);
-  let imagePath;
-  try {
-    imagePath = await fs.realpath(requestedImagePath);
-  } catch (error) {
-    if (error.code === "ENOENT") throw new Error(`Theme image is missing: ${requestedImagePath}`);
-    throw error;
+  if (Object.keys(artworks).length) {
+    theme.artworks = artworks;
+    theme.artworkLayout = "layered";
   }
-  assertContainedPath(assetsRoot, imagePath, "Theme image");
-  const imageStat = await fs.stat(imagePath);
-  const extension = path.extname(theme.image).toLowerCase();
-  if (![".png", ".jpg", ".jpeg", ".webp"].includes(extension)) {
-    throw new Error(`Unsupported theme image format: ${extension || "missing"}`);
-  }
-  let imageHandle;
-  try {
-    imageHandle = await fs.open(imagePath, fsConstants.O_RDONLY | (fsConstants.O_NOFOLLOW ?? 0));
-  } catch (error) {
-    if (error.code === "ELOOP") throw new Error("Theme image changed into a symbolic link while loading");
-    throw error;
-  }
-  try {
-    const openedStat = await imageHandle.stat();
-    if (
-      !imageStat.isFile()
-      || !openedStat.isFile()
-      || imageStat.dev !== openedStat.dev
-      || imageStat.ino !== openedStat.ino
-      || openedStat.size < 1
-      || openedStat.size > MAX_ART_BYTES
-    ) {
-      throw new Error(`Theme image must be a stable non-empty file no larger than ${MAX_ART_BYTES} bytes`);
+
+  const resolvedArtworks = Object.fromEntries(ARTWORK_ROLES.map((role) => {
+    const configured = artworks[role];
+    return [role, {
+      image: configured?.image ?? theme.image,
+      focusX: configured?.focusX ?? art.focusX,
+      focusY: configured?.focusY ?? art.focusY,
+      zoom: configured?.zoom ?? art.zoom,
+    }];
+  }));
+  const uniqueImageNames = [...new Set([theme.image, ...Object.values(resolvedArtworks).map((item) => item.image)])];
+  const loadedImages = new Map();
+  let totalImageBytes = 0;
+  for (const name of uniqueImageNames) {
+    const requestedImagePath = path.join(assetsRoot, name);
+    let imagePath;
+    try {
+      imagePath = await fs.realpath(requestedImagePath);
+    } catch (error) {
+      if (error.code === "ENOENT") throw new Error(`Theme image is missing: ${requestedImagePath}`);
+      throw error;
     }
-    const art = await imageHandle.readFile();
-    if (art.length < 1 || art.length > MAX_ART_BYTES) {
-      throw new Error(`Theme image must be a non-empty file no larger than ${MAX_ART_BYTES} bytes`);
+    assertContainedPath(assetsRoot, imagePath, "Theme image");
+    const imageStat = await fs.stat(imagePath);
+    const extension = path.extname(name).toLowerCase();
+    if (![".png", ".jpg", ".jpeg", ".webp"].includes(extension)) {
+      throw new Error(`Unsupported theme image format: ${extension || "missing"}`);
     }
-    return { art, assetsRoot, extension, imagePath, theme };
-  } finally {
-    await imageHandle.close();
+    let imageHandle;
+    try {
+      imageHandle = await fs.open(imagePath, fsConstants.O_RDONLY | (fsConstants.O_NOFOLLOW ?? 0));
+    } catch (error) {
+      if (error.code === "ELOOP") throw new Error("Theme image changed into a symbolic link while loading");
+      throw error;
+    }
+    try {
+      const openedStat = await imageHandle.stat();
+      if (
+        !imageStat.isFile()
+        || !openedStat.isFile()
+        || imageStat.dev !== openedStat.dev
+        || imageStat.ino !== openedStat.ino
+        || openedStat.size < 1
+        || openedStat.size > MAX_ART_BYTES
+      ) {
+        throw new Error(`Theme image must be a stable non-empty file no larger than ${MAX_ART_BYTES} bytes`);
+      }
+      const bytes = await imageHandle.readFile();
+      if (bytes.length < 1 || bytes.length > MAX_ART_BYTES) {
+        throw new Error(`Theme image must be a non-empty file no larger than ${MAX_ART_BYTES} bytes`);
+      }
+      totalImageBytes += bytes.length;
+      if (totalImageBytes > MAX_TOTAL_ART_BYTES) {
+        throw new Error(`Theme images must be no larger than ${MAX_TOTAL_ART_BYTES} bytes in total`);
+      }
+      loadedImages.set(name, { bytes, extension, imagePath });
+    } finally {
+      await imageHandle.close();
+    }
   }
+  return {
+    assetsRoot,
+    loadedImages,
+    resolvedArtworks,
+    theme,
+    totalImageBytes,
+  };
 }
 
 async function loadStaticPayloadAssets() {
@@ -457,21 +525,43 @@ async function loadPayload(themeDir) {
     loadTheme(themeDir),
   ]);
   const { css, template } = staticAssets;
-  const { art, extension, theme } = loaded;
+  const { loadedImages, resolvedArtworks, theme, totalImageBytes } = loaded;
   const styleRevision = createHash("sha256").update(css).digest("hex").slice(0, 20);
-  const artMetadata = readImageMetadata(art, extension);
-  if (!artMetadata) {
-    throw new Error("Theme image metadata is invalid or exceeds the 16384px / 50MP safety limit");
+  const preparedImages = new Map();
+  for (const [name, image] of loadedImages) {
+    const metadata = readImageMetadata(image.bytes, image.extension);
+    if (!metadata) {
+      throw new Error(`Theme image metadata is invalid or exceeds the 16384px / 50MP safety limit: ${name}`);
+    }
+    const key = createHash("sha256").update(image.bytes).digest("hex").slice(0, 20);
+    const mime = image.extension === ".jpg" || image.extension === ".jpeg" ? "image/jpeg"
+      : image.extension === ".webp" ? "image/webp" : "image/png";
+    preparedImages.set(name, {
+      dataUrl: `data:${mime};base64,${image.bytes.toString("base64")}`,
+      key,
+      metadata,
+      payloadKey: `${key}:${mime}`,
+    });
   }
-  const artKey = createHash("sha256").update(art).digest("hex").slice(0, 20);
-  theme.artMetadata = artMetadata;
-  theme.artKey = artKey;
-  const mime = extension === ".jpg" || extension === ".jpeg" ? "image/jpeg"
-    : extension === ".webp" ? "image/webp" : "image/png";
-  const artDataUrl = `data:${mime};base64,${art.toString("base64")}`;
+  const artworkPayload = { assets: {}, roles: {} };
+  const artworkMetadata = {};
+  const artworkKeys = {};
+  for (const role of ARTWORK_ROLES) {
+    const image = preparedImages.get(resolvedArtworks[role].image);
+    artworkPayload.assets[image.payloadKey] ??= image.dataUrl;
+    artworkPayload.roles[role] = image.payloadKey;
+    artworkMetadata[role] = image.metadata;
+    artworkKeys[role] = image.key;
+  }
+  theme.artworkMetadata = artworkMetadata;
+  theme.artworkKeys = artworkKeys;
+  // Legacy aliases remain the home-hero profile because the renderer analyzes
+  // only that image for palette and text-safe placement.
+  theme.artMetadata = artworkMetadata.homeHero;
+  theme.artKey = artworkKeys.homeHero;
   const payload = template
     .replace("__DREAM_SKIN_CSS_JSON__", JSON.stringify(css))
-    .replace("__DREAM_SKIN_ART_JSON__", JSON.stringify(artDataUrl))
+    .replace("__DREAM_SKIN_ART_JSON__", JSON.stringify(artworkPayload))
     .replace("__DREAM_SKIN_THEME_JSON__", JSON.stringify(theme))
     .replace("__DREAM_SKIN_VERSION_JSON__", JSON.stringify(SKIN_VERSION))
     .replace("__DREAM_SKIN_STYLE_REVISION_JSON__", JSON.stringify(styleRevision));
@@ -483,7 +573,7 @@ async function loadPayload(themeDir) {
     .digest("hex")
     .slice(0, 20);
   return {
-    imageBytes: art.length,
+    imageBytes: totalImageBytes,
     payload,
     revision,
     theme,
@@ -505,6 +595,20 @@ async function removeFromSession(session) {
     if (state?.cleanup) return state.cleanup();
     document.documentElement?.classList.remove('codex-dream-skin');
     document.documentElement?.style.removeProperty('--dream-skin-art');
+    document.documentElement?.style.removeProperty('--dream-skin-home-hero-art');
+    document.documentElement?.style.removeProperty('--dream-skin-home-background-art');
+    document.documentElement?.style.removeProperty('--dream-skin-task-background-art');
+    document.documentElement?.style.removeProperty('--ds-home-hero-position');
+    document.documentElement?.style.removeProperty('--ds-home-background-position');
+    document.documentElement?.style.removeProperty('--ds-task-background-position');
+    document.documentElement?.style.removeProperty('--ds-home-hero-zoom');
+    document.documentElement?.style.removeProperty('--ds-home-background-zoom');
+    document.documentElement?.style.removeProperty('--ds-task-background-zoom');
+    document.documentElement?.style.removeProperty('--ds-home-hero-size');
+    document.documentElement?.style.removeProperty('--ds-home-background-size');
+    document.documentElement?.style.removeProperty('--ds-task-background-size');
+    document.documentElement?.style.removeProperty('--ds-task-banner-clip-top');
+    document.documentElement?.style.removeProperty('--ds-task-banner-clip-bottom');
     document.getElementById('codex-dream-skin-style')?.remove();
     document.getElementById('codex-dream-skin-chrome')?.remove();
     delete window.__CODEX_DREAM_SKIN_STATE__;
@@ -904,6 +1008,9 @@ if (path.resolve(process.argv[1] || "") === path.resolve(scriptPath)) {
         imageBytes: loaded.imageBytes,
         payloadBytes: Buffer.byteLength(loaded.payload),
         artMetadata: loaded.theme.artMetadata ?? null,
+        artworkMetadata: loaded.theme.artworkMetadata ?? null,
+        artworkKeys: loaded.theme.artworkKeys ?? null,
+        artworks: loaded.theme.artworks ?? null,
         timings: loaded.timings,
       }, null, 2));
     } else if (options.mode === "watch") {

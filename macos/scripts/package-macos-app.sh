@@ -61,6 +61,7 @@ case "$OUTPUT" in
     ;;
   *.dmg)
     INFO_DIR="$STAGE/使用说明与许可"
+    INFO_REFERENCES_DIR="$INFO_DIR/references"
     BACKGROUND_DIR="$STAGE/.background"
     BACKGROUND="$ROOT/assets/dmg-background.png"
     LAYOUT_SCRIPT="$ROOT/scripts/layout-dmg.applescript"
@@ -90,9 +91,13 @@ case "$OUTPUT" in
       exit 1
     }
 
-    /bin/mkdir -p "$INFO_DIR" "$BACKGROUND_DIR"
+    /bin/mkdir -p "$INFO_REFERENCES_DIR" "$BACKGROUND_DIR"
     /bin/mv "$STAGE/使用说明.txt" "$STAGE/隐私与本地处理.md" \
       "$STAGE/ASSET_LICENSES.md" "$STAGE/THIRD_PARTY_NOTICES.md" "$INFO_DIR/"
+    /bin/cp "$ROOT/ASSET_MANIFEST.json" "$INFO_DIR/ASSET_MANIFEST.json"
+    /bin/cp \
+      "$ROOT/references/asset-provenance.md" \
+      "$INFO_REFERENCES_DIR/asset-provenance.md"
     /bin/ln -s /Applications "$STAGE/应用程序"
     /bin/cp "$BACKGROUND" "$BACKGROUND_DIR/dmg-background.png"
 

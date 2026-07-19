@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  One image, one mood · Code with atmosphere
+  Three scenes, one mood · Code with atmosphere
 </p>
 
 <p align="center">
@@ -19,16 +19,17 @@
 
 ## Bundled themes
 
-The release includes six themes with no people or third-party marks: the
-original generated **Coral Flow / 珊瑚流光** theme and five deterministic
-procedural themes: **Midnight Aurora, Sakura Dawn, Amber Dusk, Forest Mist,**
-and **Cyber Neon**. `preset-romantic-rose` remains the `legacy compatibility`
-internal ID; its user-facing name is Coral Flow.
+The macOS release includes six three-image themes with no identifiable people,
+existing characters, or third-party marks: **云窝小獭** (cute animal),
+**轨道星港** (spacecraft), **环潮远境** (planet), **雾杉晨谷** (landscape),
+**深海流萤** (underwater), and **纸境工坊** (paper art). Existing `preset-*`
+IDs remain only as in-place upgrade identifiers.
 
-Coral Flow is original abstract artwork generated for this project. The other
-five themes are produced by the repository's deterministic generator. Every
-shipped visual records its source, purpose, SHA-256, license, and commercial-use
-review in [`macos/ASSET_MANIFEST.json`](./macos/ASSET_MANIFEST.json). See
+Each pack contains a home hero/banner, a home background, and a task-page
+background. All 18 images are original assets generated for Paletide without
+reference-image input. Every shipped visual records its source, purpose,
+SHA-256, license, and commercial-use review in
+[`macos/ASSET_MANIFEST.json`](./macos/ASSET_MANIFEST.json). See
 [`macos/ASSET_LICENSES.md`](./macos/ASSET_LICENSES.md) and
 [`macos/references/asset-provenance.md`](./macos/references/asset-provenance.md)
 for the human-readable rights record.
@@ -43,27 +44,28 @@ cd macos
   --id preset-romantic-rose
 ```
 
-Windows has a persistent local theme store and system-tray controls, and seeds
-the same Coral Flow preset. For the first repo-based setup, use the scripts
-below; their filenames are retained for `legacy compatibility`:
+Windows has a persistent local theme store and system-tray controls. Its
+compatibility implementation remains on the single-image workflow and does not
+yet include the macOS 1.6.0 three-image editor. For the first repo-based setup,
+use the scripts below; their filenames are retained for `legacy compatibility`:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\windows\scripts\install-dream-skin.ps1
 powershell -ExecutionPolicy Bypass -File .\windows\scripts\start-dream-skin.ps1
 ```
 
-After launch, switch directly through **已保存主题 → 珊瑚流光**; no cross-folder
-manual import is required. **更换背景图** still imports your own UI-free
-wallpaper, which can then be saved for one-click switching. User imports stay
-local and are not covered by the bundled-asset manifest; users remain
-responsible for copyright, likeness, and trademark clearance before sharing a
-custom theme.
+On macOS, the first selected image fills all three artwork slots, after which
+each slot can be replaced independently. A live proportional crop preview lets
+users drag each image to choose its visible region. User imports stay local and
+are not covered by the bundled-asset manifest; users remain responsible for
+copyright, likeness, and trademark clearance before sharing a custom theme.
 
 ## What it does
 
 - **Real UI** — Sidebar, cards, project picker, and input stay native. Not a fake full-window screenshot.
-- **Continuous wallpaper** — One 16:9 image spans the full window; adaptive focus, safe-area, and route treatment keep native content readable.
-- **Swappable art** — Drop in a UI-free image you like and it becomes your theme.
+- **Three artwork roles** — Home hero, home background, and task background are composed separately above the native interactive UI.
+- **Live crop preview** — Preview home/task layouts and drag each image to set its visible focal region before applying.
+- **Backward compatible** — Existing single-image themes automatically reuse that image for all three roles.
 - **Saved themes** — Switch local themes from the macOS menu bar or Windows system tray.
 - **Restorable** — One-click restore to the stock look.
 - **Safer path** — Local-loopback CDP inject only. No official binary or signature changes.

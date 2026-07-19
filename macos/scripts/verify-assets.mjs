@@ -41,6 +41,14 @@ for (const asset of manifest.assets) {
       throw new Error(`Asset ${asset.path} is missing ${field}.`);
     }
   }
+  if (!["ai-generated", "ai-derived", "procedural"].includes(asset.sourceType)) {
+    throw new Error(`Asset ${asset.path} has an unsupported sourceType.`);
+  }
+  if (asset.sourceType.startsWith("ai-")) {
+    if (asset.referenceImagesUsed !== false || asset.similarityReview !== "passed") {
+      throw new Error(`AI asset ${asset.path} is missing its no-reference similarity review.`);
+    }
+  }
   if (!/^[a-f0-9]{64}$/.test(asset.sha256)) throw new Error(`Invalid SHA-256 for ${asset.path}.`);
 
   const absolute = path.resolve(root, asset.path);

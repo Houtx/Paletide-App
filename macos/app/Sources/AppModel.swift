@@ -173,28 +173,33 @@ final class AppModel: ObservableObject {
   }
 
   func chooseImage() {
+    guard let url = selectThemeImage(title: "选择主题图片") else { return }
+    pendingImport = ImportSelection(imageURL: url)
+  }
+
+  func selectThemeImage(title: String) -> URL? {
     let panel = NSOpenPanel()
-    panel.title = "选择主题背景"
+    panel.title = title
     panel.prompt = "选择"
     panel.allowsMultipleSelection = false
     panel.canChooseDirectories = false
     var types: [UTType] = [.png, .jpeg, .heic, .tiff]
     if let webP = UTType(filenameExtension: "webp") { types.append(webP) }
     panel.allowedContentTypes = types
-    guard panel.runModal() == .OK, let url = panel.url else { return }
+    guard panel.runModal() == .OK, let url = panel.url else { return nil }
 
     let size = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
     guard size > 0 else {
       notice = UserNotice(kind: .error, title: "无法读取图片", message: "请选择一张有效的图片。")
-      return
+      return nil
     }
     guard size <= 50 * 1024 * 1024 else {
       notice = UserNotice(kind: .error, title: "图片过大", message: "请选择不超过 50 MB 的图片。")
-      return
+      return nil
     }
     guard let dimensions = imageDimensions(at: url) else {
       notice = UserNotice(kind: .error, title: "无法读取图片", message: "请改用普通的 PNG、JPEG、HEIC 或 TIFF 图片。")
-      return
+      return nil
     }
     let pixels = Int64(dimensions.width) * Int64(dimensions.height)
     guard dimensions.width <= 16_384, dimensions.height <= 16_384, pixels <= 50_000_000 else {
@@ -203,12 +208,12 @@ final class AppModel: ObservableObject {
         title: "图片尺寸过大",
         message: "请选择单边不超过 16384 像素、总像素不超过 5000 万的图片。"
       )
-      return
+      return nil
     }
-    pendingImport = ImportSelection(imageURL: url)
+    return url
   }
 
-  func importTheme(from selection: ImportSelection, options: ThemeImportOptions) async {
+  func importTheme(from _: ImportSelection, options: ThemeImportOptions) async {
     let trimmedName = options.name.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !trimmedName.isEmpty else {
       notice = UserNotice(kind: .error, title: "需要主题名称", message: "请输入一个主题名称。")
@@ -227,10 +232,9 @@ final class AppModel: ObservableObject {
         appearance: options.appearance,
         safeArea: options.safeArea,
         taskMode: options.taskMode,
-        focusX: options.focusX,
-        focusY: options.focusY
+        artworks: options.artworks
       )
-      try await engine.importTheme(imageURL: selection.imageURL, options: normalized)
+      try await engine.importTheme(options: normalized)
       try requireNotCancelled()
       pendingImport = nil
       await refresh()

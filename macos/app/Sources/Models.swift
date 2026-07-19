@@ -123,9 +123,20 @@ enum ThemeContentPreviewPlacement: String, CaseIterable {
   case unreserved
 }
 
-struct ThemePreviewFocus: Equatable {
+struct ThemePreviewFocus: Equatable, Hashable {
   let x: Double
   let y: Double
+}
+
+enum ThemeArtworkZoom {
+  static let defaultValue = 1.0
+  static let minimum = 1.0
+  static let maximum = 3.0
+
+  static func clamp(_ value: Double) -> Double {
+    guard value.isFinite else { return defaultValue }
+    return min(maximum, max(minimum, value))
+  }
 }
 
 enum ThemeTaskMode: String, CaseIterable, Identifiable, Codable {
@@ -157,8 +168,7 @@ enum ThemeTaskMode: String, CaseIterable, Identifiable, Codable {
     case .ambient:
       return aspectRatio >= 1.75 ? .windowBackground : .taskBackground
     case .banner:
-      if aspectRatio >= 1.75 { return .windowBackground }
-      return aspectRatio >= 1.45 ? .taskBackground : .topBanner
+      return .topBanner
     case .auto:
       return .taskBackground
     }
@@ -167,24 +177,22 @@ enum ThemeTaskMode: String, CaseIterable, Identifiable, Codable {
   func detail(forAspectRatio aspectRatio: Double) -> String {
     switch self {
     case .auto:
-      return previewStyle(forAspectRatio: aspectRatio) == .windowBackground
-        ? "自动推荐：当前图片较宽，将作为整窗柔和背景。"
-        : "自动推荐：当前图片将在任务区柔和铺满。"
+      switch previewStyle(forAspectRatio: aspectRatio) {
+      case .topBanner:
+        return "自动推荐：当前图片为超宽图，将只显示在任务页顶部。"
+      case .windowBackground:
+        return "自动推荐：当前图片较宽，将作为整窗柔和背景。"
+      case .taskBackground:
+        return "自动推荐：当前图片将在任务区柔和铺满。"
+      case .hidden:
+        return "任务页不显示图片。"
+      }
     case .ambient:
       return previewStyle(forAspectRatio: aspectRatio) == .windowBackground
         ? "当前图片较宽，将作为整窗柔和背景。"
         : "图片铺满任务区并降低存在感，适合大多数图片。"
     case .banner:
-      switch previewStyle(forAspectRatio: aspectRatio) {
-      case .topBanner:
-        return "图片集中显示在任务页顶部，让正文区域更清晰。"
-      case .taskBackground:
-        return "当前图片较宽，选择横幅后会铺满任务区。"
-      case .windowBackground:
-        return "当前图片较宽，选择横幅后会铺满整个窗口。"
-      case .hidden:
-        return "任务页不显示图片。"
-      }
+      return "图片只显示在任务页顶部，正文和输入区域保持清晰。"
     case .off:
       return "任务页只保留主题配色；首页仍会显示图片。"
     }
@@ -201,8 +209,101 @@ enum ThemeTaskPreviewStyle: String, CaseIterable {
 struct ThemeArtMetadata: Codable, Hashable {
   let focusX: Double?
   let focusY: Double?
+  let zoom: Double?
   let safeArea: String?
   let taskMode: String?
+}
+
+enum ThemeArtworkRole: String, CaseIterable, Identifiable, Codable {
+  case homeHero
+  case homeBackground
+  case taskBackground
+
+  var id: String { rawValue }
+
+  var title: String {
+    switch self {
+    case .homeHero: return "首页顶部窗口图"
+    case .homeBackground: return "首页背景图"
+    case .taskBackground: return "任务页背景图"
+    }
+  }
+
+  var detail: String {
+    switch self {
+    case .homeHero: return "显示在首页顶部窗口中；推荐 2400 × 600 的宽幅图片。"
+    case .homeBackground: return "铺在整个首页内容后方；推荐 1920 × 1200 的图片。"
+    case .taskBackground: return "铺在对话与任务内容后方；推荐 1920 × 1200 的图片。"
+    }
+  }
+
+  var symbol: String {
+    switch self {
+    case .homeHero: return "rectangle.on.rectangle"
+    case .homeBackground: return "house"
+    case .taskBackground: return "bubble.left.and.bubble.right"
+    }
+  }
+
+  var previewAspectRatio: Double {
+    switch self {
+    case .homeHero: return 5.6
+    case .homeBackground, .taskBackground: return 16.0 / 10.0
+    }
+  }
+
+  var fileArgument: String {
+    switch self {
+    case .homeHero: return "--home-hero-file"
+    case .homeBackground: return "--home-background-file"
+    case .taskBackground: return "--task-background-file"
+    }
+  }
+
+  var focusXArgument: String {
+    switch self {
+    case .homeHero: return "--home-hero-focus-x"
+    case .homeBackground: return "--home-background-focus-x"
+    case .taskBackground: return "--task-background-focus-x"
+    }
+  }
+
+  var focusYArgument: String {
+    switch self {
+    case .homeHero: return "--home-hero-focus-y"
+    case .homeBackground: return "--home-background-focus-y"
+    case .taskBackground: return "--task-background-focus-y"
+    }
+  }
+
+  var zoomArgument: String {
+    switch self {
+    case .homeHero: return "--home-hero-zoom"
+    case .homeBackground: return "--home-background-zoom"
+    case .taskBackground: return "--task-background-zoom"
+    }
+  }
+}
+
+struct ThemeArtworkMetadata: Codable, Hashable {
+  let image: String
+  let focusX: Double?
+  let focusY: Double?
+  let zoom: Double?
+}
+
+struct ThemeArtworksMetadata: Codable, Hashable {
+  let homeHero: ThemeArtworkMetadata?
+  let homeBackground: ThemeArtworkMetadata?
+  let taskBackground: ThemeArtworkMetadata?
+
+  func artwork(for role: ThemeArtworkRole) -> ThemeArtworkMetadata? {
+    switch role {
+    case .homeHero: return homeHero
+    case .homeBackground: return homeBackground
+    case .taskBackground: return taskBackground
+    }
+  }
 }
 
 struct ThemeMetadata: Codable, Hashable {
@@ -213,6 +314,26 @@ struct ThemeMetadata: Codable, Hashable {
   let image: String
   let appearance: String?
   let art: ThemeArtMetadata?
+  let artworks: ThemeArtworksMetadata?
+
+  func artwork(for role: ThemeArtworkRole) -> ThemeArtworkMetadata {
+    if let artwork = artworks?.artwork(for: role) {
+      return ThemeArtworkMetadata(
+        image: artwork.image,
+        focusX: artwork.focusX ?? art?.focusX,
+        focusY: artwork.focusY ?? art?.focusY,
+        zoom: ThemeArtworkZoom.clamp(
+          artwork.zoom ?? art?.zoom ?? ThemeArtworkZoom.defaultValue
+        )
+      )
+    }
+    return ThemeArtworkMetadata(
+      image: image,
+      focusX: art?.focusX,
+      focusY: art?.focusY,
+      zoom: ThemeArtworkZoom.clamp(art?.zoom ?? ThemeArtworkZoom.defaultValue)
+    )
+  }
 }
 
 struct ThemeItem: Identifiable, Hashable {
@@ -220,6 +341,8 @@ struct ThemeItem: Identifiable, Hashable {
   let metadata: ThemeMetadata
   let directoryURL: URL
   let imageURL: URL
+  let previewFocus: ThemePreviewFocus
+  let previewZoom: Double
   let modifiedAt: Date
 
   var id: String { libraryID }
@@ -263,13 +386,86 @@ struct ImportSelection: Identifiable {
   let imageURL: URL
 }
 
+struct ThemeImportArtwork {
+  let imageURL: URL
+  let focusX: Double?
+  let focusY: Double?
+  let zoom: Double
+
+  init(
+    imageURL: URL,
+    focusX: Double?,
+    focusY: Double?,
+    zoom: Double = ThemeArtworkZoom.defaultValue
+  ) {
+    self.imageURL = imageURL
+    self.focusX = focusX
+    self.focusY = focusY
+    self.zoom = ThemeArtworkZoom.clamp(zoom)
+  }
+
+  init(
+    imageURL: URL,
+    automaticFocus: Bool,
+    manualFocus: ThemePreviewFocus,
+    analyzedFocus: ThemePreviewFocus?,
+    zoom: Double = ThemeArtworkZoom.defaultValue
+  ) {
+    let focus = ThemeArtworkFocus.resolve(
+      automaticFocus: automaticFocus,
+      manualFocus: manualFocus,
+      analyzedFocus: analyzedFocus
+    )
+    self.init(imageURL: imageURL, focusX: focus.x, focusY: focus.y, zoom: zoom)
+  }
+
+  func commandLineArguments(for role: ThemeArtworkRole) -> [String] {
+    var arguments = [role.fileArgument, imageURL.path]
+    if let focusX {
+      arguments.append(contentsOf: [role.focusXArgument, Self.format(focusX)])
+    }
+    if let focusY {
+      arguments.append(contentsOf: [role.focusYArgument, Self.format(focusY)])
+    }
+    arguments.append(contentsOf: [role.zoomArgument, Self.format(zoom)])
+    return arguments
+  }
+
+  private static func format(_ value: Double) -> String {
+    String(format: "%.4f", locale: Locale(identifier: "en_US_POSIX"), value)
+  }
+}
+
+enum ThemeArtworkFocus {
+  static func resolve(
+    automaticFocus: Bool,
+    manualFocus: ThemePreviewFocus,
+    analyzedFocus: ThemePreviewFocus?
+  ) -> ThemePreviewFocus {
+    automaticFocus ? (analyzedFocus ?? manualFocus) : manualFocus
+  }
+}
+
+struct ThemeImportArtworks {
+  let homeHero: ThemeImportArtwork
+  let homeBackground: ThemeImportArtwork
+  let taskBackground: ThemeImportArtwork
+
+  func artwork(for role: ThemeArtworkRole) -> ThemeImportArtwork {
+    switch role {
+    case .homeHero: return homeHero
+    case .homeBackground: return homeBackground
+    case .taskBackground: return taskBackground
+    }
+  }
+}
+
 struct ThemeImportOptions {
   let name: String
   let appearance: ThemeAppearance
   let safeArea: ThemeSafeArea
   let taskMode: ThemeTaskMode
-  let focusX: Double?
-  let focusY: Double?
+  let artworks: ThemeImportArtworks
 }
 
 enum ComponentSetupState: Equatable {
@@ -322,6 +518,19 @@ enum ComponentSetupState: Equatable {
       return "本地主题组件不完整。修复完成后，请再次执行刚才的操作。"
     case .update:
       return "当前主题组件版本较旧。更新完成后，请再次执行刚才的操作。"
+    }
+  }
+
+  var bannerMessage: String {
+    switch self {
+    case .ready:
+      return "现在可以一键切换主题。"
+    case .install:
+      return "安装本地主题组件后即可一键切换主题。"
+    case .repair:
+      return "本地主题组件不完整，修复后即可继续使用。"
+    case .update:
+      return "当前主题组件版本较旧，更新后即可使用新版主题。"
     }
   }
 }

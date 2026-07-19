@@ -1,0 +1,26 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-07-18",
+  "tool": "OpenAI built-in imagegen",
+  "referenceImagesUsed": false,
+  "similarityReview": "passed",
+  "source": {
+    "path": "master.png",
+    "sha256": "7c5283bc59dcd303d86e1247360da75ccfd20e752e960d6e91b918e557cce971"
+  },
+  "derivation": "../derive-theme-assets.sh -> preset-cyber-neon",
+  "promptLines": [
+    "Use case: stylized-concept",
+    "Asset type: Paletide desktop theme master artwork, landscape environmental background",
+    "Primary request: an original abstract paper-craft landscape made of layered folded paper valleys, flowing ribbons, and a few geometric botanical shapes, designed as a calm creative workspace background",
+    "Scene/backdrop: clean off-white paper field with dimensional layered forms rising mainly from the right and lower edges",
+    "Subject: an original folded-paper valley and flowing color ribbons confined to the rightmost 38 percent, with small geometric leaves near the lower-right edge; no recognizable animal, object, device, or logo",
+    "Style/medium: premium tactile paper-cut artwork photographed in soft studio light, precise handmade texture, contemporary editorial design",
+    "Composition/framing: wide 16:10 landscape; full canvas works as a light desktop background; left 58 percent and central work zone stay clean with subtle paper grain and extremely low detail; upper-middle band forms a complete 4.5:1 homepage banner crop; layered forms frame the UI instead of sitting behind it",
+    "Lighting/mood: bright, inventive, orderly, quiet creative energy",
+    "Color palette: crisp off-white, cobalt blue, vermilion coral, jade green, small lemon-yellow accents, charcoal-gray shadows; balanced multi-color palette",
+    "Materials/textures: heavyweight cotton paper, visible cut edges, shallow soft shadows, matte surfaces",
+    "Constraints: original artwork only; no input-image imitation; no text, typography, letters, logos, watermarks, UI, people, buildings, devices, brands, or third-party marks",
+    "Avoid: generic gradient blobs, purple-dominated palette, beige monochrome, stationery mockup, origami animals, icons, dense decoration in left and center UI areas"
+  ]
+}

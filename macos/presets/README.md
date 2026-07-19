@@ -4,18 +4,24 @@
 
 > This folder holds Paletide's bundled preset themes. Install seeds each `preset-*/` into the user theme library, so a fresh install ships with ready-to-use themes.
 
-`dream-skin` 脚本名、`CodexDreamSkinStudio` 数据目录和
-`preset-romantic-rose` 均为原位升级所需的旧版兼容标识，不代表当前品牌；
-不要手动重命名或迁移它们。
+`dream-skin` 脚本名、`CodexDreamSkinStudio` 数据目录和六个现有
+`preset-*` ID 均为原位升级所需的旧版兼容标识，不代表当前主题名称或
+品牌；不要手动重命名或迁移它们。
 
 ## 内置素材组成
 
-正式包包含 6 套无人物、无角色形象、无第三方商标的主题：
+正式包包含 6 套无人物、无现成角色形象、无第三方商标的三图主题：
 
-- `preset-romantic-rose/`：**珊瑚流光 / Coral Flow**，为本项目生成的原创抽象图像；目录 ID 为兼容旧安装而保留。
-- `preset-midnight-aurora/`、`preset-sakura-dawn/`、`preset-amber-dusk/`、`preset-forest-mist/`、`preset-cyber-neon/`：由 `generate-presets.mjs` 确定性生成的 5 套抽象主题。
+- `preset-romantic-rose/`：**云窝小獭**，暖象牙、苔绿与珊瑚色的可爱动物主题。
+- `preset-midnight-aurora/`：**轨道星港**，炭黑、青色、金色与珊瑚色的科技飞船主题。
+- `preset-sakura-dawn/`：**环潮远境**，石墨、矿物金、青绿与暗红的行星主题。
+- `preset-amber-dusk/`：**雾杉晨谷**，雾灰、杉绿、柔金与水蓝的风景主题。
+- `preset-forest-mist/`：**深海流萤**，墨绿黑、深青、薄荷、琥珀与少量粉色的深海主题。
+- `preset-cyber-neon/`：**纸境工坊**，白色、钴蓝、朱红、玉绿与黄色的纸艺主题。
 
-每套 pack 只包含 `background.jpg` 和 `theme.json`。珊瑚流光的背景是 `2560 × 1440` 纯背景，不含 Codex UI、人物、文字、Logo 或水印；重新运行 `generate-presets.mjs` 不会覆盖它。
+十八张图像均为 Paletide 专用的 AI 原创素材，生成时未使用参考图输入，不含
+Codex UI、人物、文字、Logo 或水印。旧目录 ID 仅用于让已安装用户在更新
+组件后原位获取新主题。
 
 所有随应用发布的视觉文件都必须登记在 [`../ASSET_MANIFEST.json`](../ASSET_MANIFEST.json)，记录相对路径、SHA-256、用途、生成方法、权利证据、许可和商用审核结果。人类可读的授权说明见 [`../ASSET_LICENSES.md`](../ASSET_LICENSES.md)，生成与审核记录见 [`../references/asset-provenance.md`](../references/asset-provenance.md)。未登记或哈希不匹配的素材不得进入正式包。
 
@@ -30,13 +36,18 @@
 
 ```
 preset-<slug>/
-├── theme.json        # schemaVersion 1，与 assets/theme.json 同一格式
-└── background.jpg    # 背景图（横向，JPEG）
+├── theme.json          # schemaVersion 1，保留单图兼容字段
+├── home-hero.jpg       # 首页顶部窗口图（2400 × 600）
+├── background.jpg      # 首页背景图（1920 × 1200）
+└── task-background.jpg # 任务页背景图（1920 × 1200）
 ```
 
 - 目录名与 `theme.json` 的 `id` **必须**都是 `preset-<slug>` 形式（`slug` 用小写英文 + 连字符）。播种只管理 `preset-*`，绝不会碰用户自己「换一张图」保存的 `custom-*` 主题。
-- `image` 字段只能是**本目录内**的文件名（不能是路径），格式 `png` / `jpg` / `jpeg` / `webp`，≤ 16 MB（建议 < 1 MB）。
-- 图像背景优先提交 `2560 × 1440`（16:9）母版；主视觉放在右侧约 58%～88%，左侧约 50%～58% 保持低信息、低对比。禁止把效果截图、窗口 mockup 或任何带 UI 的图片命名为 `background.*`。
+- 根 `image` 保留为 `background.jpg`，供旧组件回退；`artworks.homeHero`、
+  `artworks.homeBackground` 和 `artworks.taskBackground` 分别指向三张当前素材。
+- 每个图像字段只能是**本目录内**的文件名（不能是路径），格式 `png` / `jpg` / `jpeg` / `webp`，≤ 16 MB。
+- 三张图的主视觉放在右侧约 58%～88%，左侧保持低信息、低对比。禁止效果截图、
+  窗口 mockup 或任何带 UI 的图片进入预设包。
 
 ## 素材红线（务必阅读）
 
@@ -57,22 +68,21 @@ preset-<slug>/
 
 ## 两种贡献方式
 
-### A. 程序化生成（推荐，零版权）
+### A. 旧程序化生成器（仅限恢复）
 
-`generate-presets.mjs` 是一个**纯 Node + 内置 zlib** 的确定性生成器（无第三方依赖），用多层渐变 + 光晕 + 暗角画出五套抽象背景，再用 macOS `sips` 压成 JPEG。同样的输入永远产出同样的字节，所以提交的资产 diff 稳定。它只管理脚本 `PRESETS` 数组中的程序化主题，不会处理或覆盖珊瑚流光。
-
-加一套：在 `PRESETS` 数组追加一项（`slug` / `name` / `bg` / `lights` / `colors` …），然后：
+`generate-presets.mjs` 保留了旧版五套抽象渐变的确定性生成逻辑。它不会生成当前三图素材，
+而且会覆盖五套当前预设的 `background.jpg` 和 `theme.json`，因此**默认禁止运行**。
+只有在确实需要恢复旧测试固定件时，才能显式确认：
 
 ```bash
-node macos/presets/generate-presets.mjs
+PALETIDE_ALLOW_LEGACY_PRESET_OVERWRITE=1 \
+  node macos/presets/generate-presets.mjs
 ```
 
-- 深色底用默认 `screen` 混合；浅色底请设 `blend: "tint"`（`screen` 在亮底上几乎不显光晕）。
-- 用 Quick Look 或直接打开 `background.jpg` 核对观感；左侧留一片相对干净的区域给原生首页标题。
+### B. 提供三图素材
 
-### B. 直接提供图片
-
-没有 mac 或想用自制原图，也可以直接放 `preset-<slug>/background.jpg` + 手写 `theme.json`（照抄任一现有预设改配色即可）。正式收录前仍须提供可核验的来源证据，并更新素材清单与授权说明。
+新预设必须同时提供首页顶部图、首页背景图和任务页背景图，并为每张图保留可核验的来源证据。
+正式收录前还必须更新素材清单、授权说明与生成审核记录；未登记或哈希不匹配的图片无法构建进客户包。
 
 生成纯背景前建议直接使用 [`docs/reference-background-prompt-guide.md`](../../docs/reference-background-prompt-guide.md) 的 16:9 通用模板、浅/暗兼容约束和负面词；八种概念图的逐张拆解另见 [`docs/background-generation-prompts.md`](../../docs/background-generation-prompts.md)。
 

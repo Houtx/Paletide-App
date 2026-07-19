@@ -1,24 +1,46 @@
 {
   "schemaVersion": 1,
   "id": "preset-forest-mist",
-  "name": "森野薄雾",
+  "name": "深海流萤",
   "brandSubtitle": "PALETIDE",
-  "tagline": "墨绿与晨雾，给屏幕一点自然的呼吸。",
+  "tagline": "微光漂过深海，让思绪缓缓发亮。",
   "projectPrefix": "选择项目 · ",
   "projectLabel": "◉  选择项目",
   "statusText": "PALETIDE ACTIVE",
   "quote": "MAKE SOMETHING WONDERFUL",
   "image": "background.jpg",
+  "appearance": "dark",
+  "art": {
+    "safeArea": "left",
+    "taskMode": "ambient"
+  },
+  "artworks": {
+    "homeHero": {
+      "image": "home-hero.jpg",
+      "focusX": 0.72,
+      "focusY": 0.5
+    },
+    "homeBackground": {
+      "image": "background.jpg",
+      "focusX": 0.72,
+      "focusY": 0.5
+    },
+    "taskBackground": {
+      "image": "task-background.jpg",
+      "focusX": 0.72,
+      "focusY": 0.5
+    }
+  },
   "colors": {
-    "background": "#0d1a16",
-    "panel": "#14261e",
-    "panelAlt": "#1b3328",
-    "accent": "#7fd1b9",
-    "accentAlt": "#a2e0cb",
-    "secondary": "#a8d98a",
-    "highlight": "#4db892",
-    "text": "#e8f5ee",
-    "muted": "#94b3a4",
-    "line": "rgba(127, 209, 185, .26)"
+    "background": "#06100f",
+    "panel": "#0b1c1b",
+    "panelAlt": "#102826",
+    "accent": "#52d1b0",
+    "accentAlt": "#7be3c5",
+    "secondary": "#e3a84b",
+    "highlight": "#c65b86",
+    "text": "#eaf7f3",
+    "muted": "#8faaa3",
+    "line": "rgba(82, 209, 176, .25)"
   }
 }
