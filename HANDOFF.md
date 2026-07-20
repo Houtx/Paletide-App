@@ -27,7 +27,7 @@ Paletide.app / Windows scripts
 
 - 分支：`main`，跟踪 `origin/main`。
 - macOS 工作树源码版本是 `1.8.0`；Windows 暂不发布、不随本版本更新。
-- `1.8.0` 是基于 `80117fc` 的当前发布候选；接手时先用 `git status` 和 `git log` 确认它是否已经提交、推送或被后续版本取代。
+- `1.8.0` 更新检查功能已通过提交 `842a81b` 进入 `main`；接手时仍要用 `git status` 和 `git log` 复核是否有后续变化。
 - `1.7.1` 已包含授权激活、签名租约、15 分钟续租、48 小时断网宽限、运行时门禁和 CI 平台独立版本校验；`1.8.0` 在此基础上增加应用更新提醒。
 - 仓库不是 shallow clone。开始工作时用 `git log`、`git tag` 和远端 Release 复核当前状态，不要仅依赖本快照。
 
@@ -41,7 +41,7 @@ Paletide.app / Windows scripts
 - 下载按钮始终打开固定地址 `https://github.com/Houtx/Paletide-App-Public-Release/releases/latest/download/paletide-macos.dmg`，不采用 API 返回的任意下载 URL，不自动下载、执行或替换 App。
 - `UpdateController.swift` 负责有大小上限、禁重定向的 GitHub 请求和版本比较；`AppModel` 只编排状态，`Views.swift` 展示更新入口。
 
-公共 DMG 仓库是 `Houtx/Paletide-App-Public-Release`。当前发布任务开始前 Latest 仍为 `v1.7.1`，包含 `paletide-macos.dmg` 和 `SHA256SUMS.txt`；官网和 App 都依赖上述固定 latest-download URL。源码版本进入私有 `main` 不等于公共 DMG 已更新，每次仍要独立验证 Release。
+公共 DMG 仓库是 `Houtx/Paletide-App-Public-Release`。2026-07-20 发布的 Latest 为 `v1.8.0`，包含 `paletide-macos.dmg` 和 `SHA256SUMS.txt`；DMG SHA-256 为 `9c1dc2db017fce4f45a494443c2986b94951c585c3e393642a7e9f890607d5d4`。官网和 App 都依赖固定 latest-download URL；每次仍要独立验证 Release。
 
 ### 2026-07-20 验证快照
 
@@ -253,6 +253,7 @@ Git 历史从一次 `1.5.0` 整体导入开始。`macos/CHANGELOG.md` 中 `1.0.0
 | 2026-07-19 | `ed32f95` | 仓库改名为 `Houtx/Paletide-App`；产品名和内部兼容路径不变。 |
 | 2026-07-19 | `e075892` | 交付 macOS 1.7.1 授权续租、离线宽限、Keychain 非阻塞初始化和版本门禁。 |
 | 2026-07-19 | `80117fc` | 修复 CI 中打包素材检查 helper 被 Node 测试 glob 误执行的问题。 |
+| 2026-07-20 | `842a81b` | 交付 macOS 1.8.0 GitHub Release 更新检查、应用内提示、固定 DMG 下载通道和回归测试。 |
 
 早期产品演进可概括为：1.0 可逆 loopback CDP 注入；1.1 主题库/菜单栏/热切换；1.2 本地图像分析和严格安全；1.3 SwiftUI 原生应用与客户包；1.4 素材溯源及正式签名/公证门禁；1.5 Paletide 品牌升级并保留旧内部标识。
 
