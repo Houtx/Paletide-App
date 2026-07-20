@@ -19,6 +19,8 @@ final class AppModel: ObservableObject {
   @Published var showsDiagnostics = false
   @Published var canCancelOperation = true
   @Published var licenseCleanupNeedsRestart = false
+  @Published var updateState: AppUpdateState
+  @Published private(set) var updateBannerDismissed = false
   @Published var licenseState = LicenseState(
     status: .verificationRequired,
     authorized: false,
@@ -33,6 +35,7 @@ final class AppModel: ObservableObject {
 
   let engine: EngineController
   let licenseController: LicenseController
+  let updateController: any AppUpdateChecking
   private var monitorStarted = false
   private var cancellationRequested = false
   private var legacyAppCleanupOffered = false
@@ -40,11 +43,17 @@ final class AppModel: ObservableObject {
 
   init(
     engine: EngineController = EngineController(),
-    licenseController: LicenseController = LicenseController()
+    licenseController: LicenseController = LicenseController(),
+    updateController: any AppUpdateChecking = UpdateController(),
+    startsMonitoring: Bool = true
   ) {
     self.engine = engine
     self.licenseController = licenseController
-    Task { [weak self] in await self?.monitor() }
+    self.updateController = updateController
+    updateState = .idle(currentVersion: updateController.currentVersion)
+    if startsMonitoring {
+      Task { [weak self] in await self?.monitor() }
+    }
   }
 
   var componentSetupState: ComponentSetupState {
@@ -58,6 +67,10 @@ final class AppModel: ObservableObject {
   var isCodexInstalled: Bool { engine.codexApplicationURL != nil }
   var isCodexReady: Bool { isCodexInstalled && engine.codexConfigExists }
   var isLicensed: Bool { licenseState.authorized }
+  var isCheckingForUpdates: Bool { updateState.phase == .checking }
+  var shouldShowUpdateBanner: Bool {
+    updateState.isUpdateAvailable && !updateBannerDismissed
+  }
 
   var selectedTheme: ThemeItem? {
     themes.first { $0.libraryID == selectedThemeID }
@@ -75,6 +88,7 @@ final class AppModel: ObservableObject {
     guard !monitorStarted else { return }
     monitorStarted = true
     await refresh()
+    Task { [weak self] in await self?.checkForUpdates(manual: false) }
     licenseState = await licenseController.currentState()
     await refreshLicenseInBackground(force: true)
     await enforceLicenseOnRuntimeIfNeeded()
@@ -330,6 +344,51 @@ final class AppModel: ObservableObject {
   func openSupportFolder() {
     try? FileManager.default.createDirectory(at: engine.stateRootURL, withIntermediateDirectories: true)
     NSWorkspace.shared.open(engine.stateRootURL)
+  }
+
+  func checkForUpdates(manual: Bool = true) async {
+    guard !isCheckingForUpdates else { return }
+    let previousLatestVersion = updateState.latestVersion
+    updateState = updateState.checking()
+    do {
+      let result = try await updateController.check()
+      updateState = updateState.completed(with: result)
+      if !result.isUpdateAvailable {
+        updateBannerDismissed = false
+      } else if manual || previousLatestVersion != result.latestVersion {
+        updateBannerDismissed = false
+      }
+      if manual {
+        showToast(
+          result.isUpdateAvailable
+            ? "发现 Paletide v\(result.latestVersion)"
+            : "当前已是最新版本"
+        )
+      }
+    } catch {
+      updateState = updateState.failed(message: error.localizedDescription)
+    }
+  }
+
+  func showUpdateDetails() {
+    selectedSection = .about
+    showMainWindow()
+  }
+
+  func dismissUpdateBanner() {
+    updateBannerDismissed = true
+  }
+
+  func openUpdateDownload() {
+    let url = updateController.downloadURL
+    guard UpdateController.isTrustedDownloadURL(url), NSWorkspace.shared.open(url) else {
+      notice = UserNotice(
+        kind: .error,
+        title: "无法打开下载链接",
+        message: "请检查默认浏览器设置后重试。"
+      )
+      return
+    }
   }
 
   func activateLicense(_ submittedKey: String) async {

@@ -22,8 +22,8 @@ This project injects through **local loopback CDP**. It does **not** modify the 
 
 ## Native app (recommended)
 
-The notarized macOS release ships as **Paletide.app** inside
-`paletide-macos-v<version>.dmg`. It
+The public macOS release ships as **Paletide.app** inside the stable
+`paletide-macos.dmg` download. Maintainer build outputs remain versioned. The app
 provides a native theme gallery, six bundled themes, three-image import, live
 proportional crop previews with draggable focus, status, diagnostics, pause,
 and one-click restoration without Terminal or SwiftBar.
@@ -32,6 +32,31 @@ Open the DMG, drag the app to Applications, then launch it. The first activation
 must be completed online with a valid license code. After activation, click
 **安装组件**. The app confirms before any Codex restart and keeps imported
 images on the local Mac.
+
+## Updates
+
+On launch, Paletide checks the latest release metadata in the background. The
+**About & Updates** page also provides a manual check. Both actions make an
+ordinary HTTPS GET request to
+`https://api.github.com/repos/Houtx/Paletide-App-Public-Release/releases/latest`.
+GitHub can see the connecting IP address and standard HTTPS request metadata.
+The request does not include the license code, installation or device ID, theme
+artwork, custom-theme data, or Codex conversations.
+
+When an update is available, Paletide can open only this fixed download URL in
+the default browser:
+
+`https://github.com/Houtx/Paletide-App-Public-Release/releases/latest/download/paletide-macos.dmg`
+
+Paletide does not download, execute, or replace the application automatically.
+After downloading, quit Paletide, open the DMG, drag `Paletide.app` to
+Applications, and confirm that Finder should replace the existing copy.
+
+A currently published DMG may not yet use an Apple Developer ID signature or
+Apple notarization. If macOS blocks the app, first try to open it once, then go
+to **System Settings > Privacy & Security**, scroll to **Security**, and click
+**Open Anyway** ("仍要打开") for Paletide. Authenticate and confirm **Open**.
+Do not disable Gatekeeper globally or use `xattr` to remove quarantine data.
 
 ## License activation and privacy
 
@@ -138,7 +163,7 @@ with the same credentials:
 DISTRIBUTION=1 \
 CODE_SIGN_IDENTITY='Developer ID Application: Publisher Name (TEAMID)' \
 NOTARY_PROFILE='paletide-release' \
-./scripts/build-client-release.sh "$HOME/Desktop/paletide-macos-v1.7.1.dmg"
+./scripts/build-client-release.sh "$HOME/Desktop/paletide-macos-v1.8.0.dmg"
 ```
 
 The `.app` contains the universal SwiftUI frontend, runtime engine, and all

@@ -50,10 +50,13 @@ Windows 启动、失败回滚与恢复重开均从已注册的 `OpenAI.Codex` �
 | 实机 verify / 截图 | ✅ | ✅ |
 | 用户选图定制 | ✅（原生导入界面） | ✅（系统托盘「更换背景图」） |
 | 三图主题与拖拽裁切预览 | ✅（1.6.0+） | ❌（继续使用单图） |
+| 应用更新提示 | ✅（1.8.0+，GitHub Release + 手动安装 DMG） | ❌（后续开发） |
 | 本地主题保存 / 切换 | ✅（菜单栏） | ✅（系统托盘） |
 | 官方签名校验 | ✅ | Store 签名类型 + 包身份 |
 | 客户部署提示词 | ✅ | ❌（可用 Mac 文案改写） |
 | 打客户 ZIP | ✅ `DISTRIBUTION=1 build-client-release.sh`（强制签名与公证门禁） | 手动压缩 `windows/` |
+
+macOS 更新检查只读取 `Houtx/Paletide-App-Public-Release` 的公开 latest Release，要求存在固定资产 `paletide-macos.dmg`，并始终打开固定 latest-download URL。应用不会自动下载、执行或替换自身；Windows 当前不跟随实现。
 
 ## 自适应图像主题契约
 

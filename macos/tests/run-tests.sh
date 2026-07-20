@@ -1072,7 +1072,7 @@ CRLF_BACKUP="$TMP/config-crlf-backup.json"
 "$NODE" "$ROOT/scripts/theme-config.mjs" restore "$CRLF_CONFIG" "$CRLF_BACKUP" >/dev/null
 /usr/bin/cmp -s "$CRLF_CONFIG" "$TMP/original-crlf.toml"
 
-/usr/bin/env -u HOME /bin/bash -c '. "$1/scripts/common-macos.sh"; [ -n "$HOME" ] && [ "$SKIN_VERSION" = "1.7.1" ]' _ "$ROOT"
+/usr/bin/env -u HOME /bin/bash -c '. "$1/scripts/common-macos.sh"; [ -n "$HOME" ] && [ "$SKIN_VERSION" = "1.8.0" ]' _ "$ROOT"
 
 # The optional SwiftBar installer must never copy a few new scripts over an old
 # engine. It may target an installed engine only when the version and license
@@ -1086,7 +1086,7 @@ if HOME="$MENUBAR_HOME" "$ROOT/scripts/install-menubar-macos.sh" --print-engine-
   printf 'Menu bar installer accepted a mismatched installed engine.\n' >&2
   exit 1
 fi
-/usr/bin/grep -F -q 'Installed components do not match Paletide 1.7.1.' \
+/usr/bin/grep -F -q 'Installed components do not match Paletide 1.8.0.' \
   "$TMP/menubar-mismatch.out"
 for required in \
   VERSION \
@@ -1183,6 +1183,29 @@ LICENSE_CONTROLLER_TEST="$TMP/license-controller-test"
   -o "$LICENSE_CONTROLLER_TEST"
 "$LICENSE_CONTROLLER_TEST"
 
+UPDATE_CONTROLLER_TEST="$TMP/update-controller-test"
+/usr/bin/xcrun swiftc \
+  -swift-version 5 \
+  -parse-as-library \
+  "$ROOT/app/Sources/Models.swift" \
+  "$ROOT/app/Sources/UpdateController.swift" \
+  "$ROOT/tests/update-controller.test.swift" \
+  -o "$UPDATE_CONTROLLER_TEST"
+"$UPDATE_CONTROLLER_TEST"
+
+APP_MODEL_UPDATE_TEST="$TMP/app-model-update-test"
+/usr/bin/xcrun swiftc \
+  -swift-version 5 \
+  -parse-as-library \
+  "$ROOT/app/Sources/Models.swift" \
+  "$ROOT/app/Sources/EngineController.swift" \
+  "$ROOT/app/Sources/LicenseController.swift" \
+  "$ROOT/app/Sources/UpdateController.swift" \
+  "$ROOT/app/Sources/AppModel.swift" \
+  "$ROOT/tests/app-model-update.test.swift" \
+  -o "$APP_MODEL_UPDATE_TEST"
+"$APP_MODEL_UPDATE_TEST"
+
 [ "$(/usr/bin/grep -F -c 'guard requireComponentsReady() else { return }' \
   "$ROOT/app/Sources/AppModel.swift")" -eq 3 ]
 [ "$(/usr/bin/grep -F -c 'guard requireLicense() else { return }' \
@@ -1200,6 +1223,14 @@ if /usr/bin/grep -F -q 'if engine.needsInstallOrUpdate { try await prepareEngine
   printf 'Theme actions still install or update components implicitly.\n' >&2
   exit 1
 fi
+[ "$(/usr/bin/grep -F -c 'Task { [weak self] in await self?.checkForUpdates(manual: false) }' \
+  "$ROOT/app/Sources/AppModel.swift")" -eq 1 ]
+[ "$(/usr/bin/grep -F -c 'Label("下载更新", systemImage: "arrow.down.circle.fill")' \
+  "$ROOT/app/Sources/Views.swift")" -eq 1 ]
+[ "$(/usr/bin/grep -F -c 'case .about: return "关于与更新"' \
+  "$ROOT/app/Sources/Models.swift")" -eq 1 ]
+[ "$(/usr/bin/grep -F -c 'model.isBusy || (model.selectedSection == .about && model.isCheckingForUpdates)' \
+  "$ROOT/app/Sources/Views.swift")" -eq 1 ]
 
 # The customer app must be a signed universal bundle whose embedded engine is
 # complete but does not recursively contain development app sources.

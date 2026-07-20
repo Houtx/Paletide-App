@@ -22,11 +22,17 @@ struct RootView: View {
         case .system:
           SystemStatusView()
         case .about:
-          AboutPrivacyView()
+          AboutUpdatesView()
         }
       }
       .environmentObject(model)
       .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+    .safeAreaInset(edge: .top, spacing: 0) {
+      if model.shouldShowUpdateBanner {
+        UpdateBanner()
+          .environmentObject(model)
+      }
     }
     .tint(brandColor)
     .toolbar {
@@ -45,6 +51,8 @@ struct RootView: View {
           Task {
             if model.selectedSection == .license {
               await model.refreshLicenseManually()
+            } else if model.selectedSection == .about {
+              await model.checkForUpdates()
             } else {
               await model.refresh()
             }
@@ -52,8 +60,10 @@ struct RootView: View {
         } label: {
           Image(systemName: "arrow.clockwise")
         }
-        .disabled(model.isBusy)
-        .help("刷新")
+        .disabled(
+          model.isBusy || (model.selectedSection == .about && model.isCheckingForUpdates)
+        )
+        .help(model.selectedSection == .about ? "检查更新" : "刷新")
       }
     }
     .alert(item: $model.notice) { notice in
@@ -448,8 +458,17 @@ private struct SidebarView: View {
       .padding(.bottom, 12)
 
       List(AppSection.allCases, selection: $model.selectedSection) { section in
-        Label(section.title, systemImage: section.symbol)
-          .tag(section)
+        HStack(spacing: 8) {
+          Label(section.title, systemImage: section.symbol)
+          Spacer(minLength: 0)
+          if section == .about && model.updateState.isUpdateAvailable {
+            Circle()
+              .fill(brandColor)
+              .frame(width: 7, height: 7)
+              .accessibilityLabel("有可用更新")
+          }
+        }
+        .tag(section)
       }
       .listStyle(.sidebar)
 
@@ -875,7 +894,7 @@ private struct SystemStatusView: View {
   }
 }
 
-private struct AboutPrivacyView: View {
+private struct AboutUpdatesView: View {
   @EnvironmentObject private var model: AppModel
 
   var body: some View {
@@ -892,10 +911,105 @@ private struct AboutPrivacyView: View {
             Text("适用于 Codex 的非官方主题工具")
               .font(.subheadline)
               .foregroundStyle(.secondary)
-            Text("v\(model.engine.bundledVersion)")
+            Text("v\(model.updateState.currentVersion)")
               .font(.caption.monospacedDigit())
               .foregroundStyle(.secondary)
           }
+        }
+
+        VStack(alignment: .leading, spacing: 12) {
+          HStack {
+            Text("软件更新")
+              .font(.headline)
+            Spacer(minLength: 12)
+            Button {
+              Task { await model.checkForUpdates() }
+            } label: {
+              Label("检查更新", systemImage: "arrow.clockwise")
+            }
+            .buttonStyle(.bordered)
+            .disabled(model.isCheckingForUpdates)
+          }
+
+          VStack(spacing: 0) {
+            HStack(alignment: .top, spacing: 12) {
+              Group {
+                if model.isCheckingForUpdates {
+                  ProgressView()
+                    .controlSize(.small)
+                } else {
+                  Image(systemName: updateSymbol)
+                    .foregroundStyle(updateColor)
+                }
+              }
+              .frame(width: 22, height: 22)
+
+              VStack(alignment: .leading, spacing: 3) {
+                Text(updateTitle)
+                  .font(.system(size: 14, weight: .semibold))
+                Text(model.updateState.message)
+                  .font(.caption)
+                  .foregroundStyle(.secondary)
+              }
+              Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 13)
+
+            Divider().padding(.leading, 44)
+            StatusRow(
+              title: "当前版本",
+              value: "v\(model.updateState.currentVersion)",
+              symbol: "macwindow",
+              color: brandColor
+            )
+            Divider().padding(.leading, 44)
+            StatusRow(
+              title: "最新版本",
+              value: model.updateState.latestVersion.map { "v\($0)" } ?? "待检查",
+              symbol: "arrow.down.circle",
+              color: model.updateState.isUpdateAvailable ? brandColor : .secondary
+            )
+            Divider().padding(.leading, 44)
+            StatusRow(
+              title: "上次检查",
+              value: formattedCheckDate,
+              symbol: "clock",
+              color: .secondary
+            )
+
+            if model.updateState.isUpdateAvailable {
+              Divider().padding(.leading, 44)
+              HStack(alignment: .center, spacing: 12) {
+                Image(systemName: "arrow.down.app.fill")
+                  .foregroundStyle(brandColor)
+                  .frame(width: 22)
+                VStack(alignment: .leading, spacing: 3) {
+                  Text("下载 DMG 后手动安装")
+                    .font(.system(size: 13, weight: .medium))
+                  Text("打开 DMG，将 Paletide 拖入“应用程序”并选择替换。若 macOS 拦截，请在“隐私与安全性”中点“仍要打开”。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 8)
+                Button {
+                  model.openUpdateDownload()
+                } label: {
+                  Label("下载更新", systemImage: "arrow.down.circle.fill")
+                }
+                .buttonStyle(.borderedProminent)
+              }
+              .padding(.horizontal, 14)
+              .padding(.vertical, 12)
+            }
+          }
+          .background(Color(nsColor: .controlBackgroundColor))
+          .clipShape(RoundedRectangle(cornerRadius: 6))
+          .overlay { RoundedRectangle(cornerRadius: 6).stroke(Color(nsColor: .separatorColor)) }
+
+          Text("Paletide 只打开固定的 GitHub 最新版 DMG 下载地址，不会自动下载、执行安装包或替换应用。")
+            .font(.caption)
+            .foregroundStyle(.secondary)
         }
 
         VStack(alignment: .leading, spacing: 12) {
@@ -912,6 +1026,12 @@ private struct AboutPrivacyView: View {
               title: "授权校验使用加密连接",
               detail: "授权码存在钥匙串；校验时发送授权码、匿名设备 ID、产品与版本信息。",
               symbol: "key.fill"
+            )
+            Divider().padding(.leading, 46)
+            PrivacyRow(
+              title: "更新检查不包含个人内容",
+              detail: "仅向 GitHub 请求公开 Release 信息，不发送授权码、设备 ID、主题或对话。",
+              symbol: "network"
             )
             Divider().padding(.leading, 46)
             PrivacyRow(
@@ -938,10 +1058,15 @@ private struct AboutPrivacyView: View {
         }
 
         VStack(alignment: .leading, spacing: 12) {
-          Text("版本")
+          Text("版本与组件")
             .font(.headline)
           VStack(spacing: 0) {
-            StatusRow(title: "应用", value: "v\(model.engine.bundledVersion)", symbol: "macwindow", color: brandColor)
+            StatusRow(
+              title: "应用",
+              value: "v\(model.updateState.currentVersion)",
+              symbol: "macwindow",
+              color: brandColor
+            )
             Divider().padding(.leading, 44)
             StatusRow(
               title: "运行组件",
@@ -982,6 +1107,44 @@ private struct AboutPrivacyView: View {
     }
     .frame(maxWidth: .infinity, alignment: .leading)
     .background(Color(nsColor: .windowBackgroundColor))
+  }
+
+  private var updateTitle: String {
+    if model.isCheckingForUpdates { return "正在检查更新" }
+    if model.updateState.isUpdateAvailable { return "有新版本可用" }
+    switch model.updateState.phase {
+    case .idle: return "检查 Paletide 更新"
+    case .failed: return "检查未完成"
+    case .completed: return "已是最新版本"
+    case .checking: return "正在检查更新"
+    }
+  }
+
+  private var updateSymbol: String {
+    if model.updateState.isUpdateAvailable { return "arrow.down.circle.fill" }
+    switch model.updateState.phase {
+    case .idle: return "arrow.triangle.2.circlepath.circle"
+    case .failed: return "exclamationmark.triangle.fill"
+    case .completed: return "checkmark.circle.fill"
+    case .checking: return "arrow.triangle.2.circlepath.circle"
+    }
+  }
+
+  private var updateColor: Color {
+    if model.updateState.isUpdateAvailable { return brandColor }
+    switch model.updateState.phase {
+    case .failed: return .orange
+    case .completed: return .green
+    case .idle, .checking: return .secondary
+    }
+  }
+
+  private var formattedCheckDate: String {
+    guard let date = model.updateState.lastCheckedAt else { return "尚未成功检查" }
+    let formatter = DateFormatter()
+    formatter.locale = Locale(identifier: "zh_CN")
+    formatter.dateFormat = "yyyy-MM-dd HH:mm"
+    return formatter.string(from: date)
   }
 }
 
@@ -2177,6 +2340,45 @@ private struct DiagnosticsSheet: View {
       .padding(14)
     }
     .frame(width: 680, height: 480)
+  }
+}
+
+private struct UpdateBanner: View {
+  @EnvironmentObject private var model: AppModel
+
+  var body: some View {
+    HStack(spacing: 12) {
+      Image(systemName: "arrow.down.circle.fill")
+        .font(.system(size: 20))
+        .foregroundStyle(brandColor)
+        .frame(width: 28)
+
+      VStack(alignment: .leading, spacing: 2) {
+        Text("Paletide v\(model.updateState.latestVersion ?? "新版") 可用")
+          .font(.system(size: 13, weight: .semibold))
+        Text("下载 DMG 后手动覆盖安装")
+          .font(.caption)
+          .foregroundStyle(.secondary)
+      }
+      Spacer(minLength: 12)
+      Button("查看更新") {
+        model.showUpdateDetails()
+      }
+      .buttonStyle(.borderedProminent)
+      Button {
+        model.dismissUpdateBanner()
+      } label: {
+        Image(systemName: "xmark")
+          .frame(width: 18, height: 18)
+      }
+      .buttonStyle(.borderless)
+      .help("关闭更新提示")
+      .accessibilityLabel("关闭更新提示")
+    }
+    .padding(.horizontal, 16)
+    .frame(minHeight: 58)
+    .background(Color(nsColor: .controlBackgroundColor))
+    .overlay(alignment: .bottom) { Divider() }
   }
 }
 

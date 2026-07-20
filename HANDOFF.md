@@ -1,6 +1,6 @@
 # Paletide AI Handoff
 
-> 最后核对：2026-07-19。先读根目录 `AGENTS.md`，再读本文件。这里是项目地图和当时的工作区快照，不是替代代码的永久事实；开始工作前仍要运行 `git status` 并核对相关源码。
+> 最后核对：2026-07-20。先读根目录 `AGENTS.md`，再读本文件。这里是项目地图和当时的工作区快照，不是替代代码的永久事实；开始工作前仍要运行 `git status` 并核对相关源码。
 
 ## 1. 三十秒认识项目
 
@@ -26,25 +26,26 @@ Paletide.app / Windows scripts
 ### 主分支目标状态
 
 - 分支：`main`，跟踪 `origin/main`。
-- macOS 源码版本是 `1.7.1`；Windows 暂不发布、不随本版本更新。
-- `1.7.1` 主分支包含授权激活、签名租约、15 分钟续租、48 小时断网宽限和运行时门禁，以及本文件描述的 CI 平台独立版本校验。
-- `1.7.1` 之前的最后提交是 `ed32f95`（`chore(repo): rename repository to Paletide-App`），已提交基线为 macOS `1.6.5`。
-- 仓库不是 shallow clone；`1.7.1` 发布前有 9 个线性提交，无 merge commit、其他分支或 Git tag。开始工作时用 `git log` 和 `git tag` 复核当前远端状态。
+- macOS 工作树源码版本是 `1.8.0`；Windows 暂不发布、不随本版本更新。
+- `1.8.0` 是基于 `80117fc` 的当前发布候选；接手时先用 `git status` 和 `git log` 确认它是否已经提交、推送或被后续版本取代。
+- `1.7.1` 已包含授权激活、签名租约、15 分钟续租、48 小时断网宽限、运行时门禁和 CI 平台独立版本校验；`1.8.0` 在此基础上增加应用更新提醒。
+- 仓库不是 shallow clone。开始工作时用 `git log`、`git tag` 和远端 Release 复核当前状态，不要仅依赖本快照。
 
-### macOS 1.7.1 变化
+### macOS 1.8.0 变化
 
-`1.7.1` 在 `1.6.5` 基础上交付：
+`1.8.0` 在 `1.7.1` 基础上交付：
 
-- `1.7.0`：授权码激活、Keychain 存储、匿名安装 ID、HTTPS 校验、Ed25519 签名租约和运行时授权门禁。
-- `1.7.1`：每 15 分钟后台续租、最长 48 小时断网宽限、在线租约与断网截止时间分别展示，以及非阻塞的 Keychain 初始化。
-- 核心文件：`macos/app/Sources/LicenseController.swift`、`macos/scripts/license-check.mjs`、`macos/scripts/license-lease.mjs`、`macos/assets/license-public-key.pem` 及三组对应测试。
-- 安装、启动、应用、切换和导入主题受授权门禁；暂停、恢复、诊断和清理必须在授权失效时仍可用。
+- 启动时后台请求公开 GitHub latest-release API；失败不得阻塞主题库、Keychain、授权刷新或运行时清理。
+- “关于与更新”页支持手动检查，发现新版本后显示非模态横幅和导航提示。
+- 只认严格的 `vMAJOR.MINOR.PATCH` / `MAJOR.MINOR.PATCH` 数字版本，并要求 Release 中存在固定资产 `paletide-macos.dmg`。
+- 下载按钮始终打开固定地址 `https://github.com/Houtx/Paletide-App-Public-Release/releases/latest/download/paletide-macos.dmg`，不采用 API 返回的任意下载 URL，不自动下载、执行或替换 App。
+- `UpdateController.swift` 负责有大小上限、禁重定向的 GitHub 请求和版本比较；`AppModel` 只编排状态，`Views.swift` 展示更新入口。
 
-源码进入 `main` 不等于正式客户版本已经发布。检查时仓库仍没有 `v1.7.1` tag，且被 `.gitignore` 忽略的 `macos/release/v1.7.1/local-test/` 只有明确标注不可分发的本地产物，没有 `distribution` 产物。
+公共 DMG 仓库是 `Houtx/Paletide-App-Public-Release`。当前发布任务开始前 Latest 仍为 `v1.7.1`，包含 `paletide-macos.dmg` 和 `SHA256SUMS.txt`；官网和 App 都依赖上述固定 latest-download URL。源码版本进入私有 `main` 不等于公共 DMG 已更新，每次仍要独立验证 Release。
 
-### 2026-07-19 验证快照
+### 2026-07-20 验证快照
 
-- 当前 macOS 工作树运行 `cd macos && npm test`：完整通过，退出码 0。覆盖发布门禁、21 项素材登记、六套预设、授权租约、配置事务、Swift/Node 回归、universal app、签名、ZIP/DMG 和 doctor。
+- 当前 macOS `1.8.0` 工作树运行 `cd macos && npm test`：完整通过，退出码 0。覆盖更新 API/版本/固定 URL、发布门禁、21 项素材登记、六套预设、授权租约、配置事务、Swift/Node 回归、universal app、签名、ZIP/DMG 和 doctor。
 - 当前机器没有 `powershell` 或 `pwsh`，未运行 Windows PowerShell 测试。
 - 不要并发运行两套 macOS 测试或 DMG 构建。它们共享 `/tmp/com.feiaway.paletide-dmg-layout.lock`；并发时其中一套会以“could not acquire the test layout lock”退出。
 - 原 `main` 最近两次 CI 都因错误地强制 Windows 版本等于 `macos/VERSION` 而失败。`1.7.1` 将版本门禁收敛到当前受支持的 macOS 产品；Windows 后续开发时再建立独立版本门禁。
@@ -81,6 +82,7 @@ Paletide.app / Windows scripts
 | `ThemePreviewAnalysis.swift` | 本地亮度、焦点和安全区分析。 |
 | `ThemeCropMath.swift` | 非破坏性 `cover` 裁切、焦点和缩放换算。 |
 | `LicenseController.swift` | macOS 授权客户端；在线请求、Keychain、租约验证与状态。 |
+| `UpdateController.swift` | 公共 GitHub Release 检查、语义版本比较、响应边界与固定 DMG 下载通道。 |
 
 应用本身不直接操作 CDP。发行包把 proven engine 放在 `Paletide.app/Contents/Resources/engine`，`EngineController` 调用其中脚本，并把稳定副本安装到用户目录。应用 bundle id 是 `com.feiaway.paletide`，构建目标为 macOS 13+ 的 `arm64 + x86_64` universal binary。
 
@@ -163,7 +165,7 @@ start-dream-skin-macos.sh
 
 ## 6. Windows 后续开发目录
 
-`windows/` 当前不属于受支持产品，也不参与 macOS `1.7.1` 发布。目录中保留了依赖 Store 版 `OpenAI.Codex`、Windows PowerShell 5.1+ 和 Node.js 22+ 的早期实现，供后续继续开发。
+`windows/` 当前不属于受支持产品，也不参与 macOS `1.8.0` 发布。目录中保留了依赖 Store 版 `OpenAI.Codex`、Windows PowerShell 5.1+ 和 Node.js 22+ 的早期实现，供后续继续开发。
 
 - 通过 Store 包清单的 AppUserModelId 和 `IApplicationActivationManager` 传递 CDP 参数，不直接执行受 WindowsApps ACL 限制的路径。
 - 默认端口 `9335`，冲突时扫描后续空闲端口。
@@ -228,7 +230,7 @@ Windows 的严格 UTF-8/TOML、路径 containment、进程身份和恢复规则�
 ## 10. macOS 发布门禁
 
 - 版本变更至少同步 `macos/VERSION`、`macos/package.json`、`macos/CHANGELOG.md`、`common-macos.sh`、`injector.mjs` 和用户说明中的硬编码版本；不要只改一个文件。
-- 本地 `build-release.sh` 产物强制带 `local-test-not-for-distribution`，未公证，禁止分发。
+- `build-release.sh` 的默认产物仍标记为 `local-test-not-for-distribution`。当前用户在尚无 Developer ID 时允许临时发布经完整测试的 ad-hoc DMG，但 Release 必须醒目标注未签名、未公证及“隐私与安全性 > 仍要打开”步骤，不得伪称正式签名包。
 - 正式构建必须设置 `DISTRIBUTION=1`、`CODE_SIGN_IDENTITY='Developer ID Application: ...'`、`NOTARY_PROFILE='...'`；正式模式不能 `--skip-tests`。
 - 门禁包含 App 和 DMG 的 Developer ID 签名、Hardened Runtime、公证、staple、Gatekeeper、ZIP/DMG 打包及当前版本 `SHA256SUMS.txt`。
 - 发布脚本不会强制 Git 工作区干净，也不会创建 Git tag。发布者必须额外确认提交、版本策略、远端 Release 和最终产物。
@@ -249,13 +251,15 @@ Git 历史从一次 `1.5.0` 整体导入开始。`macos/CHANGELOG.md` 中 `1.0.0
 | 2026-07-18 | `1806289` | 1.5.2：组件安装门禁，禁止主题操作隐式安装/升级。 |
 | 2026-07-19 | `1341353` | 单个大提交交付 1.6.0-1.6.5：三图主题、六套原创素材、裁切/缩放与视觉修复。 |
 | 2026-07-19 | `ed32f95` | 仓库改名为 `Houtx/Paletide-App`；产品名和内部兼容路径不变。 |
+| 2026-07-19 | `e075892` | 交付 macOS 1.7.1 授权续租、离线宽限、Keychain 非阻塞初始化和版本门禁。 |
+| 2026-07-19 | `80117fc` | 修复 CI 中打包素材检查 helper 被 Node 测试 glob 误执行的问题。 |
 
 早期产品演进可概括为：1.0 可逆 loopback CDP 注入；1.1 主题库/菜单栏/热切换；1.2 本地图像分析和严格安全；1.3 SwiftUI 原生应用与客户包；1.4 素材溯源及正式签名/公证门禁；1.5 Paletide 品牌升级并保留旧内部标识。
 
 ## 12. 接手任务时的建议顺序
 
 1. 读 `AGENTS.md`，运行 `git status --short --branch`，先理解并保护现有 dirty worktree。
-2. 默认任务范围是当前 macOS `1.7.1`；只有用户明确恢复 Windows 开发时才进入 `windows/`。
+2. 默认任务范围是当前 macOS `1.8.0`；只有用户明确恢复 Windows 开发时才进入 `windows/`。
 3. 从 SwiftUI -> `EngineController` -> shell -> injector -> renderer 的调用链定位，不要只改用户界面或只改 payload 一端。
 4. 先补与风险相称的自动测试，再跑对应平台全量测试；CSS/注入和进程生命周期变化还必须实机验证。
 5. 发布前处理版本/CI 策略、更新 changelog 和用户文档、核对素材清单，并完成签名、公证及 live signoff。

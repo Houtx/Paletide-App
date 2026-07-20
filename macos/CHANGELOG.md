@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.8.0 — 2026-07-20
+
+### 更新检查
+
+- Paletide 启动时会在后台检查 `Houtx/Paletide-App-Public-Release` 的最新 GitHub Release，“关于与更新”页也提供手动检查入口。
+- 发现新版本后只会在用户确认时用默认浏览器打开固定的 `paletide-macos.dmg` 下载地址；不会自动下载、执行安装包或替换当前 App，用户仍需自行打开 DMG 并覆盖安装。
+- 更新检查使用 GitHub API 的普通 HTTPS GET 请求。GitHub 可以看到连接 IP 和标准请求元数据，但 Paletide 不会发送授权码、安装或设备 ID、主题图片、自定义主题内容或 Codex 对话。
+- 当前公开 DMG 可能尚未使用 Apple Developer ID 签名或完成 Apple 公证；若 macOS 拦截，用户可在首次尝试打开后前往“系统设置 > 隐私与安全性 > 仍要打开”，为 Paletide 建立单应用例外。
+
 ## 1.7.1 — 2026-07-19
 
 ### 授权续租体验

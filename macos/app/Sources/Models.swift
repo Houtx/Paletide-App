@@ -13,7 +13,7 @@ enum AppSection: String, CaseIterable, Identifiable {
     case .themes: return "主题库"
     case .license: return "授权管理"
     case .system: return "运行状态"
-    case .about: return "关于与隐私"
+    case .about: return "关于与更新"
     }
   }
 
@@ -24,6 +24,75 @@ enum AppSection: String, CaseIterable, Identifiable {
     case .system: return "gauge"
     case .about: return "info.circle"
     }
+  }
+}
+
+struct AppUpdateResult: Equatable, Sendable {
+  let currentVersion: String
+  let latestVersion: String
+  let isUpdateAvailable: Bool
+  let checkedAt: Date
+}
+
+struct AppUpdateState: Equatable {
+  enum Phase: Equatable {
+    case idle
+    case checking
+    case completed
+    case failed
+  }
+
+  let phase: Phase
+  let currentVersion: String
+  let latestVersion: String?
+  let isUpdateAvailable: Bool
+  let lastCheckedAt: Date?
+  let message: String
+
+  static func idle(currentVersion: String) -> AppUpdateState {
+    AppUpdateState(
+      phase: .idle,
+      currentVersion: currentVersion,
+      latestVersion: nil,
+      isUpdateAvailable: false,
+      lastCheckedAt: nil,
+      message: "尚未检查更新"
+    )
+  }
+
+  func checking() -> AppUpdateState {
+    AppUpdateState(
+      phase: .checking,
+      currentVersion: currentVersion,
+      latestVersion: latestVersion,
+      isUpdateAvailable: isUpdateAvailable,
+      lastCheckedAt: lastCheckedAt,
+      message: "正在连接 GitHub 检查更新…"
+    )
+  }
+
+  func completed(with result: AppUpdateResult) -> AppUpdateState {
+    AppUpdateState(
+      phase: .completed,
+      currentVersion: result.currentVersion,
+      latestVersion: result.latestVersion,
+      isUpdateAvailable: result.isUpdateAvailable,
+      lastCheckedAt: result.checkedAt,
+      message: result.isUpdateAvailable
+        ? "Paletide v\(result.latestVersion) 已发布"
+        : "当前已是最新版本"
+    )
+  }
+
+  func failed(message: String) -> AppUpdateState {
+    AppUpdateState(
+      phase: .failed,
+      currentVersion: currentVersion,
+      latestVersion: latestVersion,
+      isUpdateAvailable: isUpdateAvailable,
+      lastCheckedAt: lastCheckedAt,
+      message: message
+    )
   }
 }
 

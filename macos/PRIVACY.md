@@ -7,6 +7,9 @@ Paletide 是适用于 Codex 桌面端的非官方主题工具。
 - 匿名安装 ID 是稳定的假名设备标识，用于识别同一台 Mac；Paletide 不会向授权服务器发送原始硬件 UUID。服务器返回的客户标记可能作为已签名租约的一部分保存在本机。
 - 授权码保存在 macOS 钥匙串中。Paletide 运行时每 15 分钟尝试续租；校验成功后，签名授权缓存支持最长 48 小时断网使用，且不会超过授权本身的有效期。超过宽限时间后，需要重新联网校验。
 - 在本机移除授权只会清除这台 Mac 钥匙串中的授权信息，不会自动释放服务器上的设备名额。更换电脑前，请联系销售方释放旧设备。
+- Paletide 启动时会在后台检查最新版本，“关于与更新”页也可由用户手动检查。检查过程仅向 `https://api.github.com/repos/Houtx/Paletide-App-Public-Release/releases/latest` 发送普通 HTTPS GET 请求；GitHub 可以看到连接 IP 和标准 HTTPS 请求元数据。
+- 更新检查不会发送授权码、匿名安装 ID、原始设备 ID、主题图片、自定义主题内容或 Codex 对话。它不是行为分析或遥测，检查失败也不会影响主题功能。
+- 发现新版本后，Paletide 只会在用户确认时用默认浏览器打开固定地址 `https://github.com/Houtx/Paletide-App-Public-Release/releases/latest/download/paletide-macos.dmg`。Paletide 不会自动下载、执行或替换 App；用户需自行打开 DMG 并覆盖安装。
 - 导入的图片和自定义主题仅保存在当前 Mac 的 `~/Library/Application Support/CodexDreamSkinStudio` 中，Paletide 不会上传它们。该目录名是为了保留老用户数据而延续的旧版兼容标识。
 - 授权校验不会读取或上传主题图片、自定义主题内容、Codex 对话或 Codex 账号信息；图片分析仍完全在本机完成。
 - 主题通过绑定到 `127.0.0.1` 的本机调试连接应用，不会对局域网或互联网开放端口。

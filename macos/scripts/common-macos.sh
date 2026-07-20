@@ -35,7 +35,7 @@ INJECTOR_JOB_LABEL="${INJECTOR_JOB_LABEL:-com.feiaway.paletide.injector}"
 LEGACY_CODEX_APP_JOB_LABEL="com.openai.codex-dream-skin-studio.app"
 LEGACY_INJECTOR_JOB_LABEL="com.openai.codex-dream-skin-studio.injector"
 EXPECTED_CODEX_TEAM_ID="${CODEX_EXPECTED_TEAM_ID:-2DC432GLL2}"
-SKIN_VERSION="1.7.1"
+SKIN_VERSION="1.8.0"
 MACOS_RUNTIME_VERIFIED="false"
 
 fail() {
