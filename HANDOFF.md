@@ -1,6 +1,6 @@
 # Paletide AI Handoff
 
-> 最后核对：2026-07-21。先读根目录 `AGENTS.md`，再读本文件。这里是项目地图和当时的工作区快照，不是替代代码的永久事实；开始工作前仍要运行 `git status` 并核对相关源码。
+> 最后核对：2026-07-22。先读根目录 `AGENTS.md`，再读本文件。这里是项目地图和当时的工作区快照，不是替代代码的永久事实；开始工作前仍要运行 `git status` 并核对相关源码。
 
 ## 1. 三十秒认识项目
 
@@ -25,11 +25,12 @@ Paletide.app / Windows scripts
 
 ### 主分支目标状态
 
-- 分支：`main`，跟踪 `origin/main`。
-- macOS 工作树源码版本是 `2.0.0`；Windows 暂不发布、不随本版本更新。
-- `1.9.0` 主题工作室和 `2.0.0` 设计师模式目前都位于本地 dirty worktree，尚未提交、推送或发布。公共 Latest 仍为 `v1.8.0`，不要把源码版本提升误认为生产 DMG 已更新。
-- `1.8.0` 更新检查功能已通过提交 `842a81b` 进入 `main`；接手时仍要用 `git status` 和 `git log` 复核是否有后续变化。
-- `1.7.1` 已包含授权激活、签名租约、15 分钟续租、48 小时断网宽限和运行时门禁；`1.8.0` 增加应用更新提醒；本地 `1.9.0` 增加可持续编辑的标准主题工作室；本地 `2.0.0` 再增加独立设计师模式。
+- 分支：`main`，跟踪 `origin/main`；2026-07-22 发布源码基线为 `6ff23cb`。
+- macOS 当前版本是 `2.0.0`；Windows 暂不发布、不随本版本更新。
+- `1.9.0` 主题工作室与 `2.0.0` 设计师模式已通过 `adfbc7f` 进入 `main`，后续三个提交收敛了 macOS 专用事务回归的 CI 边界。
+- GitHub Actions run `29849258238` 已通过 Ubuntu 静态/Node 检查及 Windows PowerShell 5.1/7 回归。GitHub CI 不编译 Swift 或 DMG，发行仍必须在 macOS 本机执行完整测试。
+- 公共仓库 Latest 已是 `v2.0.0`。固定下载 URL 仍为 `https://github.com/Houtx/Paletide-App-Public-Release/releases/latest/download/paletide-macos.dmg`。
+- `1.7.1` 已包含授权与 48 小时断网宽限；`1.8.0` 增加更新提醒；`1.9.0` 增加标准主题工作室；`2.0.0` 增加独立设计师模式和官网入口。
 - 仓库不是 shallow clone。开始工作时用 `git log`、`git tag` 和远端 Release 复核当前状态，不要仅依赖本快照。
 
 ### macOS 1.8.0 变化
@@ -42,7 +43,7 @@ Paletide.app / Windows scripts
 - 下载按钮始终打开固定地址 `https://github.com/Houtx/Paletide-App-Public-Release/releases/latest/download/paletide-macos.dmg`，不采用 API 返回的任意下载 URL，不自动下载、执行或替换 App。
 - `UpdateController.swift` 负责有大小上限、禁重定向的 GitHub 请求和版本比较；`AppModel` 只编排状态，`Views.swift` 展示更新入口。
 
-### macOS 1.9.0 工作树变化
+### macOS 1.9.0 主题工作室变化（随 2.0.0 首次公开）
 
 - “导入图片”升级为标准主题工作室：自定义主题可编辑/复制，内置主题只能创建 `custom-*` 副本；支持“常用 / 精细参数”、首页/任务页和浅色/深色预览。
 - 三图可分别调整焦点、缩放和画面效果；配色支持本地自动取色、色板、自定义颜色、WCAG 对比度警告与一键修复。
@@ -51,7 +52,7 @@ Paletide.app / Windows scripts
 - `theme-schema.mjs` 统一校验主题；`theme-transaction.mjs` 负责 create/update/duplicate、显式继承/清除语义、内容哈希图片、可回收 owner 锁和原子提交。
 - “仅保存”使用 App 内置引擎，不要求安装/更新运行组件，也不修改活动主题；保存成功但应用失败时会保留主题并引导从主题库重试。
 
-### macOS 2.0.0 设计师模式工作树变化
+### macOS 2.0.0 设计师模式变化
 
 - 标准主题继续使用 `schemaVersion: 1` 且行为不变；设计师主题使用 `schemaVersion: 2`、`kind: "composition"`，旧编辑器/旧引擎必须明确拒绝，不能静默降级后丢失图层。
 - 新建入口提供人物海报、霓虹舞台、纸艺手账和空白画布。三栏编辑器支持图片、装饰文字和矩形/椭圆/线条图层，以及选择、拖动、缩放、旋转、裁切、排序、复制、隐藏、锁定、吸附、撤销和重做。
@@ -65,23 +66,20 @@ Paletide.app / Windows scripts
 - 第一版只保存到本机，不提供主题包导入、导出、分享、自动抠图、自定义字体、SVG/GIF/视频、远程 URL 或任意 CSS/HTML/JavaScript。
 - 保存或应用失败时由当前编辑窗口立即展示错误；若保存成功而应用失败，会保留同一窗口、草稿与撤销栈，并切换为已保存主题的 edit origin，避免重试时创建重复主题。保存期间关闭按钮不可用，编辑器打开期间主窗口的主题操作也会停用。
 - 所有标准/设计师选图入口在改写草稿前调用共享 `ThemeImageValidator`；保存前还会在后台去重复检继承图片、容器背景和隐藏图层。错误必须包含用途和文件名，PNG/JPEG/WebP 以真实文件内容识别并以规范哈希后缀持久化，HEIC/TIFF 按内容进入受控转换，不得再因误导后缀延迟到保存阶段失败。
+- “关于与更新”页显示官网 `https://paletide.haoyunqiankun.com/`，打开失败会在 App 内明确提示。
 
-公共 DMG 仓库是 `Houtx/Paletide-App-Public-Release`。2026-07-20 发布的 Latest 为 `v1.8.0`，包含 `paletide-macos.dmg` 和 `SHA256SUMS.txt`；DMG SHA-256 为 `9c1dc2db017fce4f45a494443c2986b94951c585c3e393642a7e9f890607d5d4`。官网和 App 都依赖固定 latest-download URL；每次仍要独立验证 Release。
+公共 DMG 仓库是 `Houtx/Paletide-App-Public-Release`。2026-07-22 发布的 Latest 为 `v2.0.0`，包含 `paletide-macos.dmg` 和 `SHA256SUMS.txt`；DMG 大小为 `10568016` bytes，SHA-256 为 `3abaee356c169294633157a67482ae0b82273a8e6ca6eae9c376f2719a33b922`。官网和 App 都依赖固定 latest-download URL；每次仍要独立验证 Release。
 
-### 2026-07-21 验证快照
+### 2026-07-22 发布快照
 
-- `2.0.0` 仍在本地开发中。2026-07-21 将设计师从不可拖拽缩放的 attached sheet 改为单实例独立 Window 后再次运行 `cd macos && npm test`，完整通过且退出码为 0；覆盖窗口架构门禁、v1/v2 schema、staging/事务、构图模型与 renderer、运行时清理、授权、Universal App 打包、ad-hoc 签名和 doctor 检查。
-- 2026-07-21 运行全 App Swift typecheck 通过。定向的 theme schema/stage/transaction、composition model/renderer/theme-library 测试也分别通过；最终效果预览的取消检查已下沉到每层、图片解码、图像处理与编码边界。
-- 2026-07-21 修复了“JPEG 内容使用 `.png` 文件名时只在保存阶段失败”的问题。真实测试文件 3840×2400、2358272 bytes，属于合法 JPEG；新的 Swift 选图校验、Node 内容识别、v1/v2 事务和构图渲染回归均已通过。同日重跑 `cd macos && npm test` 完整通过，包含 Universal App 打包、ad-hoc 签名和 doctor 检查。
-- `EngineController.needsInstallOrUpdate` 除版本号外还会比对必需组件内容。这用于识别开发期间“App 与已安装引擎都显示 2.0.0，但引擎脚本已落后”的状态；组件更新仍必须在 Codex 已退出时由用户明确执行，不得部分覆盖正在运行的引擎。
-- 编辑画布与最终效果共享固定构图画布到动态组件区域的 `cover` / `contain` 投影；坐标、拖动、缩放、图片裁切、最小字号和形状描边现在都以同一固定画布为基准。编辑态不再因选中而改变图层顺序，背景层顺序、装饰透明度也与最终构图一致。建议卡按真实运行时在每张卡中重复构图，两个透明装饰使用 `contain`。宽屏、紧凑、全部区域、模板安全区、缩略尺度与像素裁切回归均通过。
-- 图片校验修复后已重新构建并原子替换 `/Applications/Paletide.app`，确认版本 `2.0.0`、`x86_64 + arm64` 和有效 ad-hoc 签名；当前磁盘上二进制 SHA-256 为 `94c43633601432f53fe6b5bbadf597aa82efc37af7d8d2f5a5f7296ecdd41ab2`，内置 `theme-transaction.mjs` 为 `f6c9d17f26fef5a4a70b28eb6ce2bcf95f608c41b72f3292c569d32feaae8594`。本轮未执行 `build-release.sh` 发行 ZIP/DMG 构建，也未推送或发布。
-- 为保留用户当前可能未保存的设计师草稿，替换 App 时没有强制退出已运行的 Paletide 进程；当前窗口仍是替换前进程，必须在完成/取消草稿后退出并重新打开 App 才会运行新二进制。已安装引擎的 `theme-transaction.mjs` 仍是旧哈希 `7fcb652d04f50fd651b4373fbe33f1fdcbe35ad9282d0d2bc6d62949e405c87c`；因 Codex 正在运行，安全安装器按设计拒绝覆盖该引擎。新 App 重启后会通过内容比对标记“更新组件”。
-- TODO（主线程）：先完成或取消当前设计师草稿，退出并重新打开 Paletide；然后退出 Codex，在 Paletide 中点击“更新组件”，再使用实际为 JPEG 的 `【哲风壁纸】云朵-动漫-卡通.png` 复验保存与应用。之后继续复核设计师独立窗口缩放、宽屏/紧凑画布和真实 Codex 首页/任务页 live signoff；涉及 Codex 重启的操作仍需用户明确确认。
-- Windows 不属于本次 `2.0.0` 范围，不要为了补齐该快照修改 Windows 版本、运行时或发布流程。
-- 不要并发运行两套 macOS 测试或 DMG 构建。它们共享 `/tmp/com.feiaway.paletide-dmg-layout.lock`；并发时其中一套会以“could not acquire the test layout lock”退出。
-- 原 `main` 最近两次 CI 都因错误地强制 Windows 版本等于 `macos/VERSION` 而失败。`1.7.1` 将版本门禁收敛到当前受支持的 macOS 产品；Windows 后续开发时再建立独立版本门禁。
-- 自动测试通过不等于发布验收完成。真实 Codex 首页/任务页、reload、暂停、恢复、重装、干净用户升级和截图仍需人工验证。
+- 从 clean detached worktree 的 `6ff23cb` 运行 `macos/scripts/build-release.sh`，未跳过测试；完整覆盖 v1/v2 schema、事务、图片内容识别、构图 renderer、运行时清理、授权、Universal App、ad-hoc 签名、DMG 布局和 doctor 检查。
+- 发布 DMG 确认为 macOS 13+、bundle id `com.feiaway.paletide`、版本 `2.0.0`、`arm64 + x86_64`，签名状态为 `Signature=adhoc`、`TeamIdentifier=not set`。本机尚无 Developer ID，因此 Release 标题、README 与正文均明确标注未 Developer ID 签名、未公证及“隐私与安全性 > 仍要打开”。
+- 公共仓库 README 提交为 `6fbccf8`，轻量 tag `v2.0.0` 指向该提交。Release 为非 draft、非 prerelease、Latest；两个资产均为 `uploaded`。
+- 已从 GitHub 重新下载 DMG 与校验文件，`shasum -a 256 -c SHA256SUMS.txt`、`hdiutil verify` 和逐字节比较均通过；固定 latest-download URL 302 到 `/releases/download/v2.0.0/paletide-macos.dmg`。
+- `EngineController.needsInstallOrUpdate` 会比较版本与必需组件内容。用户升级 App 后若看到“更新组件”，必须先退出 Codex，再明确执行组件更新；不要部分覆盖正在运行的引擎。
+- Windows 不属于 `2.0.0` 范围，不要修改或同步其版本、运行时或发布流程。
+- 不要并发运行两套 macOS 测试或 DMG 构建。它们共享 `/tmp/com.feiaway.paletide-dmg-layout.lock`。
+- 自动测试和发行校验已通过，但真实 Codex 首页/任务页、reload、Pause/Restore、重装、干净用户升级和截图仍属于人工 live signoff。
 
 ## 3. 仓库地图
 
@@ -292,13 +290,16 @@ Git 历史从一次 `1.5.0` 整体导入开始。`macos/CHANGELOG.md` 中 `1.0.0
 | 2026-07-19 | `e075892` | 交付 macOS 1.7.1 授权续租、离线宽限、Keychain 非阻塞初始化和版本门禁。 |
 | 2026-07-19 | `80117fc` | 修复 CI 中打包素材检查 helper 被 Node 测试 glob 误执行的问题。 |
 | 2026-07-20 | `842a81b` | 交付 macOS 1.8.0 GitHub Release 更新检查、应用内提示、固定 DMG 下载通道和回归测试。 |
+| 2026-07-22 | `adfbc7f` | 交付 macOS 1.9/2.0 主题工作室、设计师模式、图片即时校验和官网入口。 |
+| 2026-07-22 | `6ed7b3c`、`4858e64`、`6ff23cb` | 修复 macOS 专用事务回归在 Linux portable CI 中的边界，并通过 CI。 |
+| 2026-07-22 | 公共 `6fbccf8` / `v2.0.0` | 发布未 Developer ID 签名、未公证的公开 DMG；固定下载 URL 保持不变。 |
 
 早期产品演进可概括为：1.0 可逆 loopback CDP 注入；1.1 主题库/菜单栏/热切换；1.2 本地图像分析和严格安全；1.3 SwiftUI 原生应用与客户包；1.4 素材溯源及正式签名/公证门禁；1.5 Paletide 品牌升级并保留旧内部标识。
 
 ## 12. 接手任务时的建议顺序
 
-1. 读 `AGENTS.md`，运行 `git status --short --branch`，先理解并保护现有 dirty worktree。
-2. 默认任务范围是当前 macOS `2.0.0` dirty worktree；只有用户明确恢复 Windows 开发时才进入 `windows/`。
+1. 读 `AGENTS.md`，运行 `git status --short --branch`，先理解并保护现有工作区改动。
+2. 默认任务范围是当前 macOS `2.0.0` 主线；只有用户明确恢复 Windows 开发时才进入 `windows/`。
 3. 从 SwiftUI -> `EngineController` -> shell -> injector -> renderer 的调用链定位，不要只改用户界面或只改 payload 一端。
 4. 先补与风险相称的自动测试，再跑对应平台全量测试；CSS/注入和进程生命周期变化还必须实机验证。
 5. 发布前处理版本/CI 策略、更新 changelog 和用户文档、核对素材清单，并完成签名、公证及 live signoff。
