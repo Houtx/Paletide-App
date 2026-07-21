@@ -99,7 +99,7 @@ fi
 "$NODE" "$ROOT/tests/renderer-inject.test.mjs"
 "$NODE" "$ROOT/tests/theme-schema.test.mjs"
 "$NODE" "$ROOT/tests/theme-stage.test.mjs"
-"$NODE" "$ROOT/tests/theme-transaction.test.mjs"
+"$NODE" "$ROOT/tests/theme-transaction-macos-check.mjs"
 "$NODE" "$ROOT/tests/license-lease.test.mjs"
 "$NODE" "$ROOT/tests/license-check.test.mjs"
 

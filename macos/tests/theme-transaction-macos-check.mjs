@@ -10,7 +10,9 @@ const macosRoot = path.resolve(here, "..");
 const transactionScript = path.join(macosRoot, "scripts", "theme-transaction.mjs");
 const fixtureImage = path.join(macosRoot, "assets", "portal-hero.png");
 const alternateImage = path.join(macosRoot, "presets", "preset-forest-mist", "background.jpg");
-const hasNativeImageConversion = process.platform === "darwin";
+if (process.platform !== "darwin") {
+  throw new Error("Theme transaction integration checks require macOS image conversion tools.");
+}
 const tempRoot = await fs.mkdtemp(path.join("/tmp", "paletide-theme-transaction-"));
 const stateRoot = path.join(tempRoot, "state");
 
@@ -231,14 +233,12 @@ try {
   const mislabeledHEIC = path.join(tempRoot, "heic-content.jpg");
   await fs.writeFile(mislabeledJPEG, jpegBytes);
   await fs.copyFile(fixtureImage, mislabeledPNG);
-  if (hasNativeImageConversion) {
-    await runTool("/usr/bin/sips", [
-      "-s", "format", "tiff", "-Z", "8", fixtureImage, "--out", mislabeledTIFF,
-    ]);
-    await runTool("/usr/bin/sips", [
-      "-s", "format", "heic", "-Z", "8", fixtureImage, "--out", mislabeledHEIC,
-    ]);
-  }
+  await runTool("/usr/bin/sips", [
+    "-s", "format", "tiff", "-Z", "8", fixtureImage, "--out", mislabeledTIFF,
+  ]);
+  await runTool("/usr/bin/sips", [
+    "-s", "format", "heic", "-Z", "8", fixtureImage, "--out", mislabeledHEIC,
+  ]);
 
   const createPath = await writeRequest(
     "create.json",
@@ -485,30 +485,28 @@ try {
     "v2 PNG content with a JPEG suffix must retain its bytes under a canonical PNG name",
   );
 
-  if (hasNativeImageConversion) {
-    const convertedContentPath = await writeRequest(
-      "v2-converted-content.json",
-      v2RequestFor("create", {
-        name: "内容识别转换",
-        layerImage: mislabeledHEIC,
-        taskBackgroundSource: mislabeledTIFF,
-      }),
-    );
-    const convertedContent = await runTransaction(convertedContentPath);
-    const convertedContentDirectory = path.join(stateRoot, "themes", convertedContent.id);
-    const convertedContentTheme = JSON.parse(await fs.readFile(
-      path.join(convertedContentDirectory, "theme.json"),
-      "utf8",
-    ));
-    assert.match(convertedContentTheme.composition.layers[0].asset, /^art-[0-9a-f]{64}\.png$/);
-    assert.match(convertedContentTheme.taskBackground.image, /^art-[0-9a-f]{64}\.png$/);
-    for (const imageName of [
-      convertedContentTheme.composition.layers[0].asset,
-      convertedContentTheme.taskBackground.image,
-    ]) {
-      const bytes = await fs.readFile(path.join(convertedContentDirectory, imageName));
-      assert.equal(bytes[0], 0x89, "mislabeled HEIC/TIFF sources must be converted to PNG bytes");
-    }
+  const convertedContentPath = await writeRequest(
+    "v2-converted-content.json",
+    v2RequestFor("create", {
+      name: "内容识别转换",
+      layerImage: mislabeledHEIC,
+      taskBackgroundSource: mislabeledTIFF,
+    }),
+  );
+  const convertedContent = await runTransaction(convertedContentPath);
+  const convertedContentDirectory = path.join(stateRoot, "themes", convertedContent.id);
+  const convertedContentTheme = JSON.parse(await fs.readFile(
+    path.join(convertedContentDirectory, "theme.json"),
+    "utf8",
+  ));
+  assert.match(convertedContentTheme.composition.layers[0].asset, /^art-[0-9a-f]{64}\.png$/);
+  assert.match(convertedContentTheme.taskBackground.image, /^art-[0-9a-f]{64}\.png$/);
+  for (const imageName of [
+    convertedContentTheme.composition.layers[0].asset,
+    convertedContentTheme.taskBackground.image,
+  ]) {
+    const bytes = await fs.readFile(path.join(convertedContentDirectory, imageName));
+    assert.equal(bytes[0], 0x89, "mislabeled HEIC/TIFF sources must be converted to PNG bytes");
   }
 
   const malformedImage = path.join(tempRoot, "broken-image.PNG");
