@@ -3,6 +3,12 @@
   const DISABLED_KEY = "__CODEX_DREAM_SKIN_DISABLED__";
   const STYLE_ID = "codex-dream-skin-style";
   const CHROME_ID = "codex-dream-skin-chrome";
+  const EFFECTS_ID = "codex-dream-skin-effects";
+  const COMPOSITION_DECORATION_IDS = {
+    homeHeaderBadge: "codex-dream-skin-home-header-badge",
+    composerCornerDecal: "codex-dream-skin-composer-corner-decal",
+  };
+  const COMPOSITION_BREAKPOINT = 900;
   const SHELL_ATTR = "data-dream-shell";
   const RESIZING_ATTR = "data-dream-resizing";
   const ART_ATTRS = [
@@ -11,6 +17,18 @@
     "data-dream-art-ready", "data-dream-artwork-layout",
     "data-dream-home-background-wide", "data-dream-home-background-aspect",
     "data-dream-task-background-wide", "data-dream-task-background-aspect",
+  ];
+  const EFFECT_ATTRS = [
+    "data-dream-effects", "data-dream-surface-material", "data-dream-glow",
+    "data-dream-motion", "data-dream-effects-paused", "data-dream-route",
+  ];
+  const COMPOSITION_ATTRS = [
+    "data-dream-composition", "data-dream-composition-layout",
+    "data-dream-composition-degraded",
+    "data-dream-component-home-hero-material", "data-dream-component-home-hero-glow",
+    "data-dream-component-suggestion-cards-material", "data-dream-component-suggestion-cards-glow",
+    "data-dream-component-composer-material", "data-dream-component-composer-glow",
+    "data-dream-component-sidebar-material", "data-dream-component-sidebar-glow",
   ];
   const VERSION = __DREAM_SKIN_VERSION_JSON__;
   const STYLE_REVISION = __DREAM_SKIN_STYLE_REVISION_JSON__;
@@ -23,6 +41,9 @@
     ? THEME.artworkMetadata : {};
   const ARTWORK_KEYS = THEME.artworkKeys && typeof THEME.artworkKeys === "object"
     ? THEME.artworkKeys : {};
+  const EFFECTS = THEME.effects && typeof THEME.effects === "object" && !Array.isArray(THEME.effects)
+    ? THEME.effects : null;
+  const IS_COMPOSITION = THEME.schemaVersion === 2 && THEME.kind === "composition";
   const ANALYSIS_CACHE_KEY = "__CODEX_DREAM_SKIN_ANALYSIS_CACHE__";
   const THEME_VARIABLES = [
     "--ds-bg", "--ds-panel", "--ds-panel-2", "--ds-green", "--ds-lime",
@@ -33,13 +54,38 @@
     "--dream-art-focus-x", "--dream-art-focus-y", "--dream-art-position",
     "--dream-skin-focus-x", "--dream-skin-focus-y", "--dream-skin-art-position",
     "--dream-skin-art", "--dream-skin-home-hero-art", "--dream-skin-home-background-art",
-    "--dream-skin-task-background-art", "--ds-home-hero-position",
+    "--dream-skin-task-background-art", "--dream-skin-suggestion-cards-art",
+    "--dream-skin-composer-art", "--dream-skin-sidebar-art", "--ds-home-hero-position",
     "--ds-home-background-position", "--ds-task-background-position",
     "--ds-home-hero-zoom", "--ds-home-background-zoom", "--ds-task-background-zoom",
     "--ds-home-hero-size", "--ds-home-background-size", "--ds-task-background-size",
     "--ds-task-banner-clip-top", "--ds-task-banner-clip-bottom",
     "--dream-skin-name", "--dream-skin-tagline", "--dream-skin-project-prefix",
-    "--dream-skin-project-label",
+    "--dream-skin-project-label", "--ds-surface-opacity", "--ds-surface-blur",
+    "--ds-surface-border", "--ds-surface-radius", "--ds-surface-shadow",
+    "--ds-glow-intensity", "--ds-motion-intensity", "--ds-motion-duration",
+    "--ds-home-hero-art-opacity", "--ds-home-hero-art-brightness",
+    "--ds-home-hero-art-saturation", "--ds-home-hero-art-blur", "--ds-home-hero-art-scrim",
+    "--ds-home-background-art-opacity", "--ds-home-background-art-brightness",
+    "--ds-home-background-art-saturation", "--ds-home-background-art-blur",
+    "--ds-home-background-art-scrim", "--ds-task-background-art-opacity",
+    "--ds-task-background-art-brightness", "--ds-task-background-art-saturation",
+    "--ds-task-background-art-blur", "--ds-task-background-art-scrim",
+    "--ds-composition-hero-height", "--ds-composition-content-width",
+    "--ds-composition-outer-margin", "--ds-composition-card-gap",
+    "--ds-composition-card-overlap",
+    "--ds-home-hero-surface-opacity", "--ds-home-hero-surface-blur",
+    "--ds-home-hero-surface-border", "--ds-home-hero-surface-radius",
+    "--ds-home-hero-surface-shadow", "--ds-home-hero-glow-intensity",
+    "--ds-suggestion-cards-surface-opacity", "--ds-suggestion-cards-surface-blur",
+    "--ds-suggestion-cards-surface-border", "--ds-suggestion-cards-surface-radius",
+    "--ds-suggestion-cards-surface-shadow", "--ds-suggestion-cards-glow-intensity",
+    "--ds-composer-surface-opacity", "--ds-composer-surface-blur",
+    "--ds-composer-surface-border", "--ds-composer-surface-radius",
+    "--ds-composer-surface-shadow", "--ds-composer-glow-intensity",
+    "--ds-sidebar-surface-opacity", "--ds-sidebar-surface-blur",
+    "--ds-sidebar-surface-border", "--ds-sidebar-surface-radius",
+    "--ds-sidebar-surface-shadow", "--ds-sidebar-glow-intensity",
   ];
   const installToken = {};
   const existingAnalysisCache = window[ANALYSIS_CACHE_KEY];
@@ -149,8 +195,19 @@
   if (previous?.mediaHandler && previous?.mediaQuery) {
     try { previous.mediaQuery.removeEventListener("change", previous.mediaHandler); } catch {}
   }
+  if (previous?.motionMediaHandler && previous?.motionMediaQuery) {
+    try { previous.motionMediaQuery.removeEventListener("change", previous.motionMediaHandler); } catch {}
+  }
+  if (previous?.visibilityHandler) {
+    try { document.removeEventListener("visibilitychange", previous.visibilityHandler); } catch {}
+  }
   document.documentElement?.removeAttribute(RESIZING_ATTR);
+  for (const name of EFFECT_ATTRS) document.documentElement?.removeAttribute(name);
+  for (const name of COMPOSITION_ATTRS) document.documentElement?.removeAttribute(name);
+  for (const name of THEME_VARIABLES) document.documentElement?.style.removeProperty(name);
   document.getElementById(CHROME_ID)?.remove();
+  document.getElementById(EFFECTS_ID)?.remove();
+  for (const id of Object.values(COMPOSITION_DECORATION_IDS)) document.getElementById(id)?.remove();
 
   const cssString = (value) => JSON.stringify(String(value ?? ""));
 
@@ -182,6 +239,152 @@
   };
 
   const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
+
+  const finiteNumber = (value, fallback, min, max) => Number.isFinite(value)
+    ? clamp(value, min, max) : fallback;
+
+  const normalizedEffects = (() => {
+    if (!EFFECTS) return null;
+    const artworkDefaults = {
+      opacity: 1,
+      brightness: 1,
+      saturation: 1,
+      blur: 0,
+      scrim: 0,
+    };
+    const normalizeArtwork = (value = {}, fallback = artworkDefaults) => ({
+      opacity: finiteNumber(value.opacity, fallback.opacity, 0, 1),
+      brightness: finiteNumber(value.brightness, fallback.brightness, 0.5, 1.5),
+      saturation: finiteNumber(value.saturation, fallback.saturation, 0, 2),
+      blur: finiteNumber(value.blur, fallback.blur, 0, 16),
+      scrim: finiteNumber(value.scrim, fallback.scrim, 0, 0.85),
+    });
+    const artwork = normalizeArtwork(EFFECTS.artwork);
+    const roleArtwork = {};
+    for (const role of ["homeHero", "homeBackground", "taskBackground"]) {
+      const override = ARTWORKS[role]?.effects;
+      roleArtwork[role] = normalizeArtwork(
+        override && typeof override === "object" && !Array.isArray(override) ? override : {},
+        artwork,
+      );
+    }
+    const surface = EFFECTS.surface && typeof EFFECTS.surface === "object" ? EFFECTS.surface : {};
+    const glow = EFFECTS.glow && typeof EFFECTS.glow === "object" ? EFFECTS.glow : {};
+    const motion = EFFECTS.motion && typeof EFFECTS.motion === "object" ? EFFECTS.motion : {};
+    return {
+      artwork: roleArtwork,
+      surface: {
+        material: ["solid", "glass", "crystal"].includes(surface.material) ? surface.material : "glass",
+        opacity: finiteNumber(surface.opacity, 0.8, 0.35, 1),
+        blur: finiteNumber(surface.blur, 16, 0, 30),
+        border: finiteNumber(surface.border, 0.5, 0, 1),
+        cornerRadius: finiteNumber(surface.cornerRadius, 12, 8, 20),
+        shadow: finiteNumber(surface.shadow, 0.5, 0, 1),
+      },
+      glow: {
+        mode: ["off", "soft", "vivid"].includes(glow.mode) ? glow.mode : "off",
+        intensity: finiteNumber(glow.intensity, 0.5, 0, 1),
+      },
+      motion: {
+        mode: ["off", "subtle", "dynamic"].includes(motion.mode) ? motion.mode : "off",
+        intensity: finiteNumber(motion.intensity, 0.5, 0, 1),
+      },
+    };
+  })();
+
+  const plainObject = (value) => value && typeof value === "object" && !Array.isArray(value)
+    ? value : {};
+
+  const normalizedComposition = (() => {
+    if (!IS_COMPOSITION) return null;
+    const components = plainObject(THEME.components);
+    const layout = plainObject(components.layout);
+    const defaultSurface = normalizedEffects?.surface || {
+      material: "glass", opacity: 0.8, blur: 16, border: 0.5, cornerRadius: 12, shadow: 0.5,
+    };
+    const defaultGlow = normalizedEffects?.glow || { mode: "off", intensity: 0.5 };
+    const normalizeSurface = (value) => {
+      const surface = plainObject(value);
+      return {
+        material: ["solid", "glass", "crystal"].includes(surface.material)
+          ? surface.material : defaultSurface.material,
+        opacity: finiteNumber(surface.opacity, defaultSurface.opacity, 0.35, 1),
+        blur: finiteNumber(surface.blur, defaultSurface.blur, 0, 30),
+        border: finiteNumber(surface.border, defaultSurface.border, 0, 1),
+        cornerRadius: finiteNumber(surface.cornerRadius, defaultSurface.cornerRadius, 8, 20),
+        shadow: finiteNumber(surface.shadow, defaultSurface.shadow, 0, 1),
+      };
+    };
+    const normalizeGlow = (value) => {
+      const glow = plainObject(value);
+      const intensity = finiteNumber(glow.intensity, defaultGlow.intensity, 0, 1);
+      return {
+        mode: intensity > 0 && ["off", "soft", "vivid"].includes(glow.mode)
+          ? glow.mode : "off",
+        intensity,
+      };
+    };
+    const normalizeComponent = (value) => {
+      const component = plainObject(value);
+      return {
+        surface: normalizeSurface(component.surface),
+        glow: normalizeGlow(component.glow),
+      };
+    };
+    const themeVariants = plainObject(THEME.variants);
+    const payloadVariants = plainObject(normalizedPayload?.variants);
+    const variants = {};
+    for (const variantName of ["wide", "compact"]) {
+      const variant = plainObject(themeVariants[variantName]);
+      const payloadVariant = plainObject(payloadVariants[variantName]);
+      const roles = plainObject(payloadVariant.roles);
+      const decorationAssets = plainObject(payloadVariant.decorations);
+      const decorations = plainObject(variant.decorations);
+      const decoration = (slot) => {
+        const config = plainObject(decorations[slot]);
+        if (!decorations[slot]) return null;
+        return {
+          url: assetUrls[decorationAssets[slot]] || null,
+          opacity: finiteNumber(config.opacity, 1, 0, 1),
+          motion: ["off", "float", "pulse"].includes(config.motion) ? config.motion : "off",
+        };
+      };
+      variants[variantName] = {
+        artworks: plainObject(variant.artworks),
+        artUrls: {
+          homeHero: assetUrls[roles.homeHero] || artUrls.homeHero,
+          homeBackground: assetUrls[roles.homeBackground] || artUrls.homeBackground,
+          suggestionCards: assetUrls[roles.suggestionCards] || null,
+          composer: assetUrls[roles.composer] || null,
+          sidebar: assetUrls[roles.sidebar] || null,
+        },
+        decorations: {
+          homeHeaderBadge: decoration("homeHeaderBadge"),
+          composerCornerDecal: decoration("composerCornerDecal"),
+        },
+      };
+    }
+    return {
+      layout: {
+        heroHeight: finiteNumber(layout.heroHeight, 360, 260, 520),
+        contentWidth: finiteNumber(layout.contentWidth, 1180, 840, 1320),
+        outerMargin: finiteNumber(layout.outerMargin, 22, 16, 48),
+        cardGap: finiteNumber(layout.cardGap, 14, 8, 24),
+        cardOverlap: finiteNumber(layout.cardOverlap, 0, 0, 96),
+      },
+      components: {
+        homeHero: normalizeComponent(components.homeHero),
+        suggestionCards: normalizeComponent(components.suggestionCards),
+        composer: normalizeComponent(components.composer),
+        sidebar: normalizeComponent(components.sidebar),
+      },
+      variants,
+    };
+  })();
+
+  const compositionLayoutName = () => Number.isFinite(window.innerWidth) &&
+    window.innerWidth < COMPOSITION_BREAKPOINT ? "compact" : "wide";
+  const compatibilityDegradations = new Set();
 
   const rgbString = (value) => {
     const rgb = parseRgb(value);
@@ -415,28 +618,104 @@
     setStyleProperty(root, "--dream-skin-project-label", cssString(THEME.projectLabel || "◉  选择项目"));
   };
 
-  const applyArtMetadata = (root) => {
+  let motionMediaQuery = null;
+  const syncEffectsPausedState = (root = document.documentElement) => {
+    if ((!normalizedEffects && !normalizedComposition) || !root) return;
+    const paused = root.getAttribute(RESIZING_ATTR) === "true" || document.hidden === true ||
+      motionMediaQuery?.matches === true;
+    setAttribute(root, "data-dream-effects-paused", paused ? "true" : "false");
+  };
+
+  const applyEffects = (root) => {
+    if (!normalizedEffects) return;
+    const { surface, glow, motion, artwork } = normalizedEffects;
+    const glowMode = glow.intensity > 0 ? glow.mode : "off";
+    const motionMode = !normalizedComposition && motion.intensity > 0 ? motion.mode : "off";
+    setAttribute(root, "data-dream-effects", "true");
+    setAttribute(root, "data-dream-surface-material", surface.material);
+    setAttribute(root, "data-dream-glow", glowMode);
+    setAttribute(root, "data-dream-motion", motionMode);
+    setStyleProperty(root, "--ds-surface-opacity", String(surface.opacity));
+    setStyleProperty(root, "--ds-surface-blur", `${surface.blur}px`);
+    setStyleProperty(root, "--ds-surface-border", String(surface.border));
+    setStyleProperty(root, "--ds-surface-radius", `${surface.cornerRadius}px`);
+    setStyleProperty(root, "--ds-surface-shadow", String(surface.shadow));
+    setStyleProperty(root, "--ds-glow-intensity", String(glow.intensity));
+    setStyleProperty(root, "--ds-motion-intensity", String(normalizedComposition ? 0 : motion.intensity));
+    setStyleProperty(root, "--ds-motion-duration", `${Number((24 - motion.intensity * 10).toFixed(2))}s`);
+    const rolePrefix = {
+      homeHero: "home-hero",
+      homeBackground: "home-background",
+      taskBackground: "task-background",
+    };
+    for (const [role, values] of Object.entries(artwork)) {
+      const prefix = `--ds-${rolePrefix[role]}-art`;
+      setStyleProperty(root, `${prefix}-opacity`, String(values.opacity));
+      setStyleProperty(root, `${prefix}-brightness`, String(values.brightness));
+      setStyleProperty(root, `${prefix}-saturation`, String(values.saturation));
+      setStyleProperty(root, `${prefix}-blur`, `${values.blur}px`);
+      setStyleProperty(root, `${prefix}-scrim`, String(values.scrim));
+    }
+    syncEffectsPausedState(root);
+  };
+
+  const applyComposition = (root, layoutName) => {
+    if (!normalizedComposition) return;
+    const { layout, components } = normalizedComposition;
+    setAttribute(root, "data-dream-composition", "true");
+    setAttribute(root, "data-dream-composition-layout", layoutName);
+    setStyleProperty(root, "--ds-composition-hero-height", `${layout.heroHeight}px`);
+    setStyleProperty(root, "--ds-composition-content-width", `${layout.contentWidth}px`);
+    setStyleProperty(root, "--ds-composition-outer-margin", `${layout.outerMargin}px`);
+    setStyleProperty(root, "--ds-composition-card-gap", `${layout.cardGap}px`);
+    setStyleProperty(root, "--ds-composition-card-overlap", `${layout.cardOverlap}px`);
+    const componentNames = {
+      homeHero: "home-hero",
+      suggestionCards: "suggestion-cards",
+      composer: "composer",
+      sidebar: "sidebar",
+    };
+    for (const [name, component] of Object.entries(components)) {
+      const cssName = componentNames[name];
+      const { surface, glow } = component;
+      setAttribute(root, `data-dream-component-${cssName}-material`, surface.material);
+      setAttribute(root, `data-dream-component-${cssName}-glow`, glow.mode);
+      setStyleProperty(root, `--ds-${cssName}-surface-opacity`, String(surface.opacity));
+      setStyleProperty(root, `--ds-${cssName}-surface-blur`, `${surface.blur}px`);
+      setStyleProperty(root, `--ds-${cssName}-surface-border`, String(surface.border));
+      setStyleProperty(root, `--ds-${cssName}-surface-radius`, `${surface.cornerRadius}px`);
+      setStyleProperty(root, `--ds-${cssName}-surface-shadow`, String(surface.shadow));
+      setStyleProperty(root, `--ds-${cssName}-glow-intensity`, String(glow.intensity));
+    }
+    syncEffectsPausedState(root);
+  };
+
+  const applyArtMetadata = (root, compositionLayout = null) => {
+    const variant = compositionLayout ? normalizedComposition?.variants?.[compositionLayout] : null;
+    const activeArtworks = variant ? { ...ARTWORKS, ...variant.artworks } : ARTWORKS;
+    const variantMetadata = compositionLayout
+      ? plainObject(THEME.variantArtworkMetadata?.[compositionLayout]) : {};
     const profile = artAnalysis || ART_METADATA;
     const inferredSafe = profile?.safeArea || "center";
     const safeArea = ART.safeArea && ART.safeArea !== "auto" ? ART.safeArea : inferredSafe;
     const canonicalSafe = ["left", "right", "center", "none"].includes(safeArea)
       ? safeArea : "center";
-    const focusX = typeof ARTWORKS.homeHero?.focusX === "number" ? ARTWORKS.homeHero.focusX
+    const focusX = typeof activeArtworks.homeHero?.focusX === "number" ? activeArtworks.homeHero.focusX
       : typeof ART.focusX === "number" ? ART.focusX
       : profile?.focusX ?? (safeArea === "left" ? 0.72 : safeArea === "right" ? 0.28 : 0.5);
-    const focusY = typeof ARTWORKS.homeHero?.focusY === "number" ? ARTWORKS.homeHero.focusY
+    const focusY = typeof activeArtworks.homeHero?.focusY === "number" ? activeArtworks.homeHero.focusY
       : typeof ART.focusY === "number" ? ART.focusY : profile?.focusY ?? 0.5;
     const roleFocus = (role) => ({
-      x: typeof ARTWORKS[role]?.focusX === "number" ? ARTWORKS[role].focusX
+      x: typeof activeArtworks[role]?.focusX === "number" ? activeArtworks[role].focusX
         : typeof ART.focusX === "number" ? ART.focusX : 0.5,
-      y: typeof ARTWORKS[role]?.focusY === "number" ? ARTWORKS[role].focusY
+      y: typeof activeArtworks[role]?.focusY === "number" ? activeArtworks[role].focusY
         : typeof ART.focusY === "number" ? ART.focusY : 0.5,
     });
     const homeBackgroundFocus = roleFocus("homeBackground");
     const taskBackgroundFocus = roleFocus("taskBackground");
-    const homeBackgroundProfile = ARTWORK_METADATA.homeBackground || ART_METADATA;
+    const homeBackgroundProfile = variantMetadata.homeBackground || ARTWORK_METADATA.homeBackground || ART_METADATA;
     const taskBackgroundProfile = ARTWORK_METADATA.taskBackground || ART_METADATA;
-    const homeHeroProfile = ARTWORK_METADATA.homeHero || ART_METADATA;
+    const homeHeroProfile = variantMetadata.homeHero || ARTWORK_METADATA.homeHero || ART_METADATA;
     const taskMode = ART.taskMode && ART.taskMode !== "auto"
       ? ART.taskMode : taskBackgroundProfile?.taskMode || "ambient";
     const wide = profile?.wide || false;
@@ -444,7 +723,7 @@
     const focusXValue = `${(clamp(focusX, 0, 1) * 100).toFixed(2)}%`;
     const focusYValue = `${(clamp(focusY, 0, 1) * 100).toFixed(2)}%`;
     const roleZoom = (role) => {
-      const value = typeof ARTWORKS[role]?.zoom === "number" ? ARTWORKS[role].zoom
+      const value = typeof activeArtworks[role]?.zoom === "number" ? activeArtworks[role].zoom
         : typeof ART.zoom === "number" ? ART.zoom : 1;
       return Number.isFinite(value) ? clamp(value, 1, 3) : 1;
     };
@@ -471,8 +750,10 @@
     setAttribute(root, "data-dream-art-task-mode", taskMode);
     setAttribute(root, "data-dream-art-aspect", aspect);
     setAttribute(root, "data-dream-art-ready", artAnalysis ? "true" : "false");
-    setAttribute(root, "data-dream-artwork-layout", THEME.artworkLayout === "layered" ? "layered" : "legacy");
-    setAttribute(root, "data-dream-home-background-wide", homeBackgroundProfile?.wide ? "true" : "false");
+    setAttribute(root, "data-dream-artwork-layout",
+      normalizedComposition || THEME.artworkLayout === "layered" ? "layered" : "legacy");
+    setAttribute(root, "data-dream-home-background-wide",
+      normalizedComposition || homeBackgroundProfile?.wide ? "true" : "false");
     setAttribute(root, "data-dream-home-background-aspect", homeBackgroundProfile?.aspect || "unknown");
     setAttribute(root, "data-dream-task-background-wide", taskBackgroundProfile?.wide ? "true" : "false");
     setAttribute(root, "data-dream-task-background-aspect", taskBackgroundProfile?.aspect || "unknown");
@@ -482,8 +763,8 @@
     setStyleProperty(root, "--dream-skin-focus-x", focusXValue);
     setStyleProperty(root, "--dream-skin-focus-y", focusYValue);
     setStyleProperty(root, "--dream-skin-art-position", `${focusXValue} ${focusYValue}`);
-    const hasExplicitHeroFocus = typeof ARTWORKS.homeHero?.focusX === "number" ||
-      typeof ARTWORKS.homeHero?.focusY === "number";
+    const hasExplicitHeroFocus = typeof activeArtworks.homeHero?.focusX === "number" ||
+      typeof activeArtworks.homeHero?.focusY === "number";
     setStyleProperty(root, "--ds-home-hero-position", hasExplicitHeroFocus
       ? `${focusXValue} ${focusYValue}` : "var(--ds-art-position)");
     setStyleProperty(root, "--ds-home-background-position",
@@ -493,11 +774,12 @@
     setStyleProperty(root, "--ds-home-hero-zoom", String(cssNumber(heroZoom)));
     setStyleProperty(root, "--ds-home-background-zoom", String(cssNumber(homeBackgroundZoom)));
     setStyleProperty(root, "--ds-task-background-zoom", String(cssNumber(taskBackgroundZoom)));
-    setStyleProperty(root, "--ds-home-hero-size", [
+    setStyleProperty(root, "--ds-home-hero-size", normalizedComposition ? "cover" : [
       `${cssNumber(100 * heroZoom * Math.max(1, heroRatio / 5.6))}%`,
       `${cssNumber(100 * heroZoom * Math.max(1, 5.6 / heroRatio))}%`,
     ].join(" "));
-    setStyleProperty(root, "--ds-home-background-size", viewportCoverSize(homeBackgroundRatio, homeBackgroundZoom));
+    setStyleProperty(root, "--ds-home-background-size", normalizedComposition
+      ? "cover" : viewportCoverSize(homeBackgroundRatio, homeBackgroundZoom));
     setStyleProperty(root, "--ds-task-background-size", viewportCoverSize(taskBackgroundRatio, taskBackgroundZoom));
     setStyleProperty(root, "--ds-task-banner-clip-top",
       `${cssNumber(taskFocusY * taskClipFactor * 100)}%`);
@@ -670,15 +952,132 @@
     metrics.rootPasses += 1;
     ensureStyle(root);
     const shell = resolvedShell();
+    const compositionLayout = normalizedComposition ? compositionLayoutName() : null;
+    const variantArtUrls = compositionLayout
+      ? normalizedComposition.variants[compositionLayout].artUrls : artUrls;
     setAttribute(root, SHELL_ATTR, shell);
-    setStyleProperty(root, "--dream-skin-art", `url("${artUrl}")`);
-    setStyleProperty(root, "--dream-skin-home-hero-art", `url("${artUrls.homeHero}")`);
-    setStyleProperty(root, "--dream-skin-home-background-art", `url("${artUrls.homeBackground}")`);
+    setStyleProperty(root, "--dream-skin-art", `url("${variantArtUrls.homeBackground || artUrl}")`);
+    setStyleProperty(root, "--dream-skin-home-hero-art", `url("${variantArtUrls.homeHero}")`);
+    setStyleProperty(root, "--dream-skin-home-background-art", `url("${variantArtUrls.homeBackground}")`);
     setStyleProperty(root, "--dream-skin-task-background-art", `url("${artUrls.taskBackground}")`);
+    for (const [role, variable] of [
+      ["suggestionCards", "--dream-skin-suggestion-cards-art"],
+      ["composer", "--dream-skin-composer-art"],
+      ["sidebar", "--dream-skin-sidebar-art"],
+    ]) {
+      const url = variantArtUrls[role];
+      if (url) setStyleProperty(root, variable, `url("${url}")`);
+      else root.style.removeProperty(variable);
+    }
     applyTheme(root, shell);
-    applyArtMetadata(root);
+    applyArtMetadata(root, compositionLayout);
+    applyEffects(root);
+    applyComposition(root, compositionLayout);
     if (!root.classList.contains("codex-dream-skin")) root.classList.add("codex-dream-skin");
     return shell;
+  };
+
+  const syncEffectLayer = (home) => {
+    const shouldShow = !normalizedComposition && Boolean(home) && normalizedEffects?.motion.mode === "dynamic"
+      && normalizedEffects.motion.intensity > 0;
+    let layer = document.getElementById(EFFECTS_ID);
+    if (!shouldShow) {
+      layer?.remove();
+      return;
+    }
+    if (layer) return;
+    layer = document.createElement("div");
+    layer.id = EFFECTS_ID;
+    layer.classList.add("dream-skin-effects");
+    layer.setAttribute("aria-hidden", "true");
+    layer.setAttribute("role", "presentation");
+    for (let index = 0; index < 8; index += 1) {
+      const star = document.createElement("i");
+      star.setAttribute("aria-hidden", "true");
+      layer.appendChild(star);
+    }
+    document.body?.appendChild(layer);
+  };
+
+  const syncCompositionCompatibility = (root, slot, reason = null) => {
+    for (const item of [...compatibilityDegradations]) {
+      if (item === slot || item.startsWith(`${slot}:`)) compatibilityDegradations.delete(item);
+    }
+    if (reason) {
+      const item = reason === "anchor" ? slot : `${slot}:${reason}`;
+      compatibilityDegradations.add(item);
+    }
+    setAttribute(root, "data-dream-composition-degraded",
+      compatibilityDegradations.size > 0 ? "true" : "false");
+  };
+
+  const removeCompositionDecorations = () => {
+    for (const id of Object.values(COMPOSITION_DECORATION_IDS)) {
+      document.getElementById(id)?.remove();
+    }
+  };
+
+  const syncCompositionDecoration = (root, slot, anchor, decoration) => {
+    const id = COMPOSITION_DECORATION_IDS[slot];
+    let node = document.getElementById(id);
+    if (!decoration) {
+      node?.remove();
+      syncCompositionCompatibility(root, slot);
+      return;
+    }
+    if (!decoration.url) {
+      node?.remove();
+      syncCompositionCompatibility(root, slot, "asset");
+      return;
+    }
+    if (!anchor) {
+      node?.remove();
+      syncCompositionCompatibility(root, slot, "anchor");
+      return;
+    }
+    syncCompositionCompatibility(root, slot);
+    if (!node) {
+      node = document.createElement("img");
+      node.id = id;
+      node.classList.add("dream-skin-composition-decoration");
+      node.setAttribute("aria-hidden", "true");
+      node.setAttribute("role", "presentation");
+      node.setAttribute("alt", "");
+      node.draggable = false;
+      node.decoding = "async";
+    }
+    if (node.parentElement !== anchor) anchor.appendChild(node);
+    if (node.src !== decoration.url) node.src = decoration.url;
+    node.setAttribute("data-dream-decoration-slot", slot);
+    node.setAttribute("data-dream-decoration-motion", decoration.motion);
+    setStyleProperty(node, "--ds-decoration-opacity", String(decoration.opacity));
+  };
+
+  const syncCompositionDecorations = (root, home, shellMain) => {
+    if (!normalizedComposition) return;
+    if (!home) {
+      removeCompositionDecorations();
+      compatibilityDegradations.clear();
+      setAttribute(root, "data-dream-composition-degraded", "false");
+      return;
+    }
+    const layoutName = compositionLayoutName();
+    const variant = normalizedComposition.variants[layoutName];
+    const headerAnchor = shellMain
+      ? document.querySelector("main.main-surface > header.app-header-tint") : null;
+    const composerAnchor = document.querySelector(".composer-surface-chrome");
+    syncCompositionDecoration(
+      root,
+      "homeHeaderBadge",
+      headerAnchor,
+      variant.decorations.homeHeaderBadge,
+    );
+    syncCompositionDecoration(
+      root,
+      "composerCornerDecal",
+      composerAnchor,
+      variant.decorations.composerCornerDecal,
+    );
   };
 
   const syncRouteState = () => {
@@ -703,6 +1102,12 @@
     }
     for (const candidate of homeUtilityBars) candidate.classList.add("dream-skin-home-utility");
 
+    if (normalizedEffects || normalizedComposition) {
+      setAttribute(root, "data-dream-route", home ? "home" : "task");
+    }
+    syncEffectLayer(home);
+    syncCompositionDecorations(root, home, shellMain);
+
     if (!shellMain || !document.body) return;
     shellMain.classList.toggle("dream-skin-home-shell", Boolean(home));
   };
@@ -724,12 +1129,16 @@
     document.documentElement?.removeAttribute(SHELL_ATTR);
     document.documentElement?.removeAttribute(RESIZING_ATTR);
     for (const name of ART_ATTRS) document.documentElement?.removeAttribute(name);
+    for (const name of EFFECT_ATTRS) document.documentElement?.removeAttribute(name);
+    for (const name of COMPOSITION_ATTRS) document.documentElement?.removeAttribute(name);
     for (const name of THEME_VARIABLES) document.documentElement?.style.removeProperty(name);
     document.querySelectorAll(".dream-skin-home").forEach((node) => node.classList.remove("dream-skin-home"));
     document.querySelectorAll(".dream-skin-home-shell").forEach((node) => node.classList.remove("dream-skin-home-shell"));
     document.querySelectorAll(".dream-skin-home-utility").forEach((node) => node.classList.remove("dream-skin-home-utility"));
     document.getElementById(STYLE_ID)?.remove();
     document.getElementById(CHROME_ID)?.remove();
+    document.getElementById(EFFECTS_ID)?.remove();
+    removeCompositionDecorations();
     state?.observer?.disconnect();
     state?.rootObserver?.disconnect();
     if (state?.timer) clearInterval(state.timer);
@@ -742,6 +1151,12 @@
     if (state?.resizeHandler) window.removeEventListener("resize", state.resizeHandler);
     if (state?.mediaHandler && state?.mediaQuery) {
       try { state.mediaQuery.removeEventListener("change", state.mediaHandler); } catch {}
+    }
+    if (state?.motionMediaHandler && state?.motionMediaQuery) {
+      try { state.motionMediaQuery.removeEventListener("change", state.motionMediaHandler); } catch {}
+    }
+    if (state?.visibilityHandler) {
+      try { document.removeEventListener("visibilitychange", state.visibilityHandler); } catch {}
     }
     const currentAssetUrls = Object.values(state?.assetUrls || {});
     if (!currentAssetUrls.length && state?.artUrl) currentAssetUrls.push(state.artUrl);
@@ -800,6 +1215,7 @@
     if (!root) return;
     if (!isResizing()) resetScheduler();
     setAttribute(root, RESIZING_ATTR, "true");
+    syncEffectsPausedState(root);
     if (resizeTimeout) clearTimeout(resizeTimeout);
     resizeTimeout = setTimeout(finishResize, 180);
     const state = window[STATE_KEY];
@@ -808,10 +1224,19 @@
 
   let mediaQuery = null;
   let mediaHandler = null;
+  let motionMediaHandler = null;
+  let visibilityHandler = null;
   try {
     mediaQuery = window.matchMedia("(prefers-color-scheme: dark)");
     mediaHandler = () => scheduleEnsure({ root: true, route: true });
   } catch {}
+  if (normalizedEffects || normalizedComposition) {
+    try {
+      motionMediaQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
+      motionMediaHandler = () => syncEffectsPausedState();
+    } catch {}
+    visibilityHandler = () => syncEffectsPausedState();
+  }
 
   window[STATE_KEY] = {
     ensure,
@@ -824,6 +1249,9 @@
     resizeTimeout,
     mediaQuery,
     mediaHandler,
+    motionMediaQuery,
+    motionMediaHandler,
+    visibilityHandler,
     artUrl,
     artUrls,
     assetUrls,
@@ -831,6 +1259,8 @@
     installToken,
     analysis: artAnalysis,
     artMetadata: ART_METADATA,
+    composition: normalizedComposition,
+    compatibilityDegradations,
     metrics,
     version: VERSION,
     themeId: THEME.id || "custom",
@@ -866,6 +1296,12 @@
   window.addEventListener("resize", resizeHandler, { passive: true });
   if (mediaHandler && mediaQuery) {
     mediaQuery.addEventListener("change", mediaHandler);
+  }
+  if (motionMediaHandler && motionMediaQuery) {
+    motionMediaQuery.addEventListener("change", motionMediaHandler);
+  }
+  if (visibilityHandler) {
+    document.addEventListener("visibilitychange", visibilityHandler);
   }
   const analysisPromise = artAnalysis ? Promise.resolve(null) : analyzeArt();
   window[STATE_KEY].analysisTimer = analysisTimer;

@@ -4,16 +4,22 @@ import { createHash } from "node:crypto";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { readImageMetadata } from "./image-metadata.mjs";
+import {
+  ARTWORK_ROLES,
+  COMPOSITION_ARTWORK_ROLES,
+  COMPOSITION_DECORATION_ROLES,
+  COMPOSITION_VARIANTS,
+  validateThemeDocument,
+} from "./theme-schema.mjs";
 
 const scriptPath = fileURLToPath(import.meta.url);
 const here = path.dirname(scriptPath);
 const root = path.resolve(here, "..");
-const SKIN_VERSION = "1.8.0";
+const SKIN_VERSION = "2.0.0";
 const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "[::1]"]);
 const CDP_ID_PATTERN = /^[A-Za-z0-9._-]{1,200}$/;
 const MAX_ART_BYTES = 16 * 1024 * 1024;
 const MAX_TOTAL_ART_BYTES = 32 * 1024 * 1024;
-const ARTWORK_ROLES = ["homeHero", "homeBackground", "taskBackground"];
 const LICENSE_RECHECK_INTERVAL_MS = 30 * 1000;
 let staticPayloadAssets = null;
 
@@ -307,10 +313,7 @@ async function loadTheme(themeDir) {
     }
     throw error;
   }
-  const raw = JSON.parse(config);
-  if (raw.schemaVersion !== 1 || typeof raw.image !== "string" || !raw.image) {
-    throw new Error(`${configPath} has an unsupported schema or image field`);
-  }
+  const raw = validateThemeDocument(JSON.parse(config), configPath);
   const imageName = (value, name) => {
     if (typeof value !== "string" || !value
       || /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/u.test(value)) {
@@ -395,12 +398,14 @@ async function loadTheme(themeDir) {
     if (focusX !== undefined) artworks[role].focusX = focusX;
     if (focusY !== undefined) artworks[role].focusY = focusY;
     if (artworkZoom !== undefined) artworks[role].zoom = artworkZoom;
+    if (rawArtwork.effects !== undefined) artworks[role].effects = rawArtwork.effects;
   }
   const themeName = text(raw.name, "Paletide", 80, "name");
   const brandSubtitle = text(raw.brandSubtitle, "PALETIDE", 80, "brandSubtitle");
   const statusText = text(raw.statusText, "PALETIDE ACTIVE", 80, "statusText");
   const theme = {
-    schemaVersion: 1,
+    schemaVersion: raw.schemaVersion,
+    ...(raw.kind === undefined ? {} : { kind: raw.kind }),
     id: text(raw.id, "custom", 80, "id"),
     name: ["Codex Dream Skin", "Dream Skin", "我的 Codex Dream Skin"].includes(themeName)
       ? "Paletide" : themeName,
@@ -436,6 +441,28 @@ async function loadTheme(themeDir) {
     theme.artworks = artworks;
     theme.artworkLayout = "layered";
   }
+  if (raw.effects !== undefined) theme.effects = raw.effects;
+
+  const resolvedVariants = {};
+  if (raw.schemaVersion === 2) {
+    for (const variantName of COMPOSITION_VARIANTS) {
+      const rawVariant = raw.variants[variantName];
+      const variant = { artworks: {}, decorations: {} };
+      for (const role of COMPOSITION_ARTWORK_ROLES) {
+        const configured = rawVariant.artworks[role];
+        if (configured === undefined) continue;
+        variant.artworks[role] = { ...configured };
+      }
+      for (const role of COMPOSITION_DECORATION_ROLES) {
+        const configured = rawVariant.decorations?.[role];
+        if (configured !== undefined) variant.decorations[role] = { ...configured };
+      }
+      resolvedVariants[variantName] = variant;
+    }
+    theme.variants = resolvedVariants;
+    theme.components = raw.components;
+    theme.composition = { template: raw.composition.template };
+  }
 
   const resolvedArtworks = Object.fromEntries(ARTWORK_ROLES.map((role) => {
     const configured = artworks[role];
@@ -444,9 +471,17 @@ async function loadTheme(themeDir) {
       focusX: configured?.focusX ?? art.focusX,
       focusY: configured?.focusY ?? art.focusY,
       zoom: configured?.zoom ?? art.zoom,
+      effects: configured?.effects,
     }];
   }));
-  const uniqueImageNames = [...new Set([theme.image, ...Object.values(resolvedArtworks).map((item) => item.image)])];
+  const runtimeImageNames = [theme.image, ...Object.values(resolvedArtworks).map((item) => item.image)];
+  if (raw.schemaVersion === 2) {
+    for (const variant of Object.values(resolvedVariants)) {
+      runtimeImageNames.push(...Object.values(variant.artworks).map((item) => item.image));
+      runtimeImageNames.push(...Object.values(variant.decorations).map((item) => item.image));
+    }
+  }
+  const uniqueImageNames = [...new Set(runtimeImageNames)];
   const loadedImages = new Map();
   let totalImageBytes = 0;
   for (const name of uniqueImageNames) {
@@ -487,6 +522,12 @@ async function loadTheme(themeDir) {
       if (bytes.length < 1 || bytes.length > MAX_ART_BYTES) {
         throw new Error(`Theme image must be a non-empty file no larger than ${MAX_ART_BYTES} bytes`);
       }
+      if (raw.schemaVersion === 2) {
+        const digest = createHash("sha256").update(bytes).digest("hex");
+        if (name.slice(4, 68) !== digest) {
+          throw new Error(`Theme image content hash does not match its filename: ${name}`);
+        }
+      }
       totalImageBytes += bytes.length;
       if (totalImageBytes > MAX_TOTAL_ART_BYTES) {
         throw new Error(`Theme images must be no larger than ${MAX_TOTAL_ART_BYTES} bytes in total`);
@@ -500,6 +541,7 @@ async function loadTheme(themeDir) {
     assetsRoot,
     loadedImages,
     resolvedArtworks,
+    resolvedVariants,
     theme,
     totalImageBytes,
   };
@@ -531,7 +573,7 @@ async function loadPayload(themeDir) {
     loadTheme(themeDir),
   ]);
   const { css, template } = staticAssets;
-  const { loadedImages, resolvedArtworks, theme, totalImageBytes } = loaded;
+  const { loadedImages, resolvedArtworks, resolvedVariants, theme, totalImageBytes } = loaded;
   const styleRevision = createHash("sha256").update(css).digest("hex").slice(0, 20);
   const preparedImages = new Map();
   for (const [name, image] of loadedImages) {
@@ -559,6 +601,27 @@ async function loadPayload(themeDir) {
     artworkMetadata[role] = image.metadata;
     artworkKeys[role] = image.key;
   }
+  if (theme.schemaVersion === 2) {
+    artworkPayload.variants = {};
+    for (const variantName of COMPOSITION_VARIANTS) {
+      const variant = resolvedVariants[variantName];
+      const payloadVariant = { roles: {}, decorations: {} };
+      for (const role of COMPOSITION_ARTWORK_ROLES) {
+        if (variant.artworks[role] === undefined) continue;
+        const image = preparedImages.get(variant.artworks[role].image);
+        artworkPayload.assets[image.payloadKey] ??= image.dataUrl;
+        payloadVariant.roles[role] = image.payloadKey;
+      }
+      for (const role of COMPOSITION_DECORATION_ROLES) {
+        const decoration = variant.decorations[role];
+        if (decoration === undefined) continue;
+        const image = preparedImages.get(decoration.image);
+        artworkPayload.assets[image.payloadKey] ??= image.dataUrl;
+        payloadVariant.decorations[role] = image.payloadKey;
+      }
+      artworkPayload.variants[variantName] = payloadVariant;
+    }
+  }
   theme.artworkMetadata = artworkMetadata;
   theme.artworkKeys = artworkKeys;
   // Legacy aliases remain the home-hero profile because the renderer analyzes
@@ -579,6 +642,7 @@ async function loadPayload(themeDir) {
     .digest("hex")
     .slice(0, 20);
   return {
+    artworkPayload,
     imageBytes: totalImageBytes,
     payload,
     revision,
@@ -600,24 +664,69 @@ async function removeFromSession(session) {
     window.__CODEX_DREAM_SKIN_DISABLED__ = true;
     const state = window.__CODEX_DREAM_SKIN_STATE__;
     if (state?.cleanup) return state.cleanup();
-    document.documentElement?.classList.remove('codex-dream-skin');
-    document.documentElement?.style.removeProperty('--dream-skin-art');
-    document.documentElement?.style.removeProperty('--dream-skin-home-hero-art');
-    document.documentElement?.style.removeProperty('--dream-skin-home-background-art');
-    document.documentElement?.style.removeProperty('--dream-skin-task-background-art');
-    document.documentElement?.style.removeProperty('--ds-home-hero-position');
-    document.documentElement?.style.removeProperty('--ds-home-background-position');
-    document.documentElement?.style.removeProperty('--ds-task-background-position');
-    document.documentElement?.style.removeProperty('--ds-home-hero-zoom');
-    document.documentElement?.style.removeProperty('--ds-home-background-zoom');
-    document.documentElement?.style.removeProperty('--ds-task-background-zoom');
-    document.documentElement?.style.removeProperty('--ds-home-hero-size');
-    document.documentElement?.style.removeProperty('--ds-home-background-size');
-    document.documentElement?.style.removeProperty('--ds-task-background-size');
-    document.documentElement?.style.removeProperty('--ds-task-banner-clip-top');
-    document.documentElement?.style.removeProperty('--ds-task-banner-clip-bottom');
+    const root = document.documentElement;
+    root?.classList.remove('codex-dream-skin');
+    for (const attribute of [
+      'data-dream-effects', 'data-dream-surface-material', 'data-dream-glow',
+      'data-dream-motion', 'data-dream-effects-paused', 'data-dream-route',
+      'data-dream-composition', 'data-dream-composition-layout',
+      'data-dream-composition-degraded', 'data-dream-component-home-hero-material',
+      'data-dream-component-home-hero-glow', 'data-dream-component-suggestion-cards-material',
+      'data-dream-component-suggestion-cards-glow', 'data-dream-component-composer-material',
+      'data-dream-component-composer-glow', 'data-dream-component-sidebar-material',
+      'data-dream-component-sidebar-glow',
+    ]) root?.removeAttribute(attribute);
+    root?.style.removeProperty('--dream-skin-home-hero-art');
+    root?.style.removeProperty('--dream-skin-home-background-art');
+    root?.style.removeProperty('--dream-skin-task-background-art');
+    root?.style.removeProperty('--dream-skin-suggestion-cards-art');
+    root?.style.removeProperty('--dream-skin-composer-art');
+    root?.style.removeProperty('--dream-skin-sidebar-art');
+    root?.style.removeProperty('--ds-home-hero-zoom');
+    root?.style.removeProperty('--ds-home-background-zoom');
+    root?.style.removeProperty('--ds-task-background-zoom');
+    root?.style.removeProperty('--ds-home-hero-size');
+    root?.style.removeProperty('--ds-home-background-size');
+    root?.style.removeProperty('--ds-task-background-size');
+    for (const variable of [
+      '--dream-skin-art', '--dream-skin-home-hero-art', '--dream-skin-home-background-art',
+      '--dream-skin-task-background-art', '--dream-skin-suggestion-cards-art',
+      '--dream-skin-composer-art', '--dream-skin-sidebar-art', '--ds-home-hero-position',
+      '--ds-home-background-position', '--ds-task-background-position',
+      '--ds-home-hero-zoom', '--ds-home-background-zoom', '--ds-task-background-zoom',
+      '--ds-home-hero-size', '--ds-home-background-size', '--ds-task-background-size',
+      '--ds-task-banner-clip-top', '--ds-task-banner-clip-bottom', '--ds-surface-opacity',
+      '--ds-surface-blur', '--ds-surface-border', '--ds-surface-radius',
+      '--ds-surface-shadow', '--ds-glow-intensity', '--ds-motion-intensity',
+      '--ds-motion-duration', '--ds-home-hero-art-opacity',
+      '--ds-home-hero-art-brightness', '--ds-home-hero-art-saturation',
+      '--ds-home-hero-art-blur', '--ds-home-hero-art-scrim',
+      '--ds-home-background-art-opacity', '--ds-home-background-art-brightness',
+      '--ds-home-background-art-saturation', '--ds-home-background-art-blur',
+      '--ds-home-background-art-scrim', '--ds-task-background-art-opacity',
+      '--ds-task-background-art-brightness', '--ds-task-background-art-saturation',
+      '--ds-task-background-art-blur', '--ds-task-background-art-scrim',
+      '--ds-composition-hero-height', '--ds-composition-content-width',
+      '--ds-composition-outer-margin', '--ds-composition-card-gap',
+      '--ds-composition-card-overlap',
+      '--ds-home-hero-surface-opacity', '--ds-home-hero-surface-blur',
+      '--ds-home-hero-surface-border', '--ds-home-hero-surface-radius',
+      '--ds-home-hero-surface-shadow', '--ds-home-hero-glow-intensity',
+      '--ds-suggestion-cards-surface-opacity', '--ds-suggestion-cards-surface-blur',
+      '--ds-suggestion-cards-surface-border', '--ds-suggestion-cards-surface-radius',
+      '--ds-suggestion-cards-surface-shadow', '--ds-suggestion-cards-glow-intensity',
+      '--ds-composer-surface-opacity', '--ds-composer-surface-blur',
+      '--ds-composer-surface-border', '--ds-composer-surface-radius',
+      '--ds-composer-surface-shadow', '--ds-composer-glow-intensity',
+      '--ds-sidebar-surface-opacity', '--ds-sidebar-surface-blur',
+      '--ds-sidebar-surface-border', '--ds-sidebar-surface-radius',
+      '--ds-sidebar-surface-shadow', '--ds-sidebar-glow-intensity',
+    ]) root?.style.removeProperty(variable);
     document.getElementById('codex-dream-skin-style')?.remove();
     document.getElementById('codex-dream-skin-chrome')?.remove();
+    document.getElementById('codex-dream-skin-effects')?.remove();
+    document.getElementById('codex-dream-skin-home-header-badge')?.remove();
+    document.getElementById('codex-dream-skin-composer-corner-decal')?.remove();
     delete window.__CODEX_DREAM_SKIN_STATE__;
     return true;
   })()`);
@@ -628,6 +737,35 @@ async function verifyRemovedSession(session) {
     !document.documentElement.classList.contains('codex-dream-skin') &&
     !document.getElementById('codex-dream-skin-style') &&
     !document.getElementById('codex-dream-skin-chrome') &&
+    !document.getElementById('codex-dream-skin-effects') &&
+    !document.getElementById('codex-dream-skin-home-header-badge') &&
+    !document.getElementById('codex-dream-skin-composer-corner-decal') &&
+    !['data-dream-effects', 'data-dream-surface-material', 'data-dream-glow',
+      'data-dream-motion', 'data-dream-effects-paused', 'data-dream-route',
+      'data-dream-composition', 'data-dream-composition-layout',
+      'data-dream-composition-degraded', 'data-dream-component-home-hero-material',
+      'data-dream-component-home-hero-glow', 'data-dream-component-suggestion-cards-material',
+      'data-dream-component-suggestion-cards-glow', 'data-dream-component-composer-material',
+      'data-dream-component-composer-glow', 'data-dream-component-sidebar-material',
+      'data-dream-component-sidebar-glow']
+      .some((attribute) => document.documentElement.hasAttribute(attribute)) &&
+    !['--dream-skin-suggestion-cards-art', '--dream-skin-composer-art',
+      '--dream-skin-sidebar-art', '--ds-composition-hero-height', '--ds-composition-content-width',
+      '--ds-composition-outer-margin', '--ds-composition-card-gap',
+      '--ds-composition-card-overlap', '--ds-home-hero-surface-opacity',
+      '--ds-home-hero-surface-blur', '--ds-home-hero-surface-border',
+      '--ds-home-hero-surface-radius', '--ds-home-hero-surface-shadow',
+      '--ds-home-hero-glow-intensity', '--ds-suggestion-cards-surface-opacity',
+      '--ds-suggestion-cards-surface-blur', '--ds-suggestion-cards-surface-border',
+      '--ds-suggestion-cards-surface-radius', '--ds-suggestion-cards-surface-shadow',
+      '--ds-suggestion-cards-glow-intensity', '--ds-composer-surface-opacity',
+      '--ds-composer-surface-blur', '--ds-composer-surface-border',
+      '--ds-composer-surface-radius', '--ds-composer-surface-shadow',
+      '--ds-composer-glow-intensity', '--ds-sidebar-surface-opacity',
+      '--ds-sidebar-surface-blur', '--ds-sidebar-surface-border',
+      '--ds-sidebar-surface-radius', '--ds-sidebar-surface-shadow',
+      '--ds-sidebar-glow-intensity']
+      .some((variable) => document.documentElement.style.getPropertyValue(variable)) &&
     !window.__CODEX_DREAM_SKIN_STATE__
   )()`);
 }
@@ -666,6 +804,9 @@ export function verificationExpression() {
       stylePresent: Boolean(style),
       styleVersion: style?.dataset?.dreamSkinVersion ?? null,
       shellMode: root.getAttribute('data-dream-shell'),
+      composition: root.getAttribute('data-dream-composition'),
+      compositionLayout: root.getAttribute('data-dream-composition-layout'),
+      compositionDegraded: root.getAttribute('data-dream-composition-degraded') === 'true',
       artConfigured: Boolean(root.style.getPropertyValue('--dream-skin-art')),
       legacyChromeSafe: !legacyChrome || getComputedStyle(legacyChrome).pointerEvents === 'none',
       homeRoute: Boolean(homeRoute),
@@ -697,6 +838,7 @@ export function verificationExpression() {
       projectButtonOptional: !result.projectButton?.visible,
       composerOptionalOnNonTaskRoutes: !result.composer?.visible,
       suggestionCardsOptional: result.homeRoute && result.visibleCardCount === 0,
+      compositionDegraded: result.compositionDegraded,
     };
     return result;
   })()`;
@@ -1070,6 +1212,8 @@ if (canonicalEntrypoint(process.argv[1]) === canonicalEntrypoint(scriptPath)) {
       console.log(JSON.stringify({
         pass: true,
         version: SKIN_VERSION,
+        schemaVersion: loaded.theme.schemaVersion,
+        kind: loaded.theme.kind ?? "standard",
         themeId: loaded.theme.id,
         themeName: loaded.theme.name,
         brandSubtitle: loaded.theme.brandSubtitle,
@@ -1080,6 +1224,10 @@ if (canonicalEntrypoint(process.argv[1]) === canonicalEntrypoint(scriptPath)) {
         artworkMetadata: loaded.theme.artworkMetadata ?? null,
         artworkKeys: loaded.theme.artworkKeys ?? null,
         artworks: loaded.theme.artworks ?? null,
+        variants: loaded.theme.variants ?? null,
+        components: loaded.theme.components ?? null,
+        composition: loaded.theme.composition ?? null,
+        artworkVariants: loaded.artworkPayload.variants ?? null,
         timings: loaded.timings,
       }, null, 2));
     } else if (options.mode === "watch") {

@@ -57,9 +57,21 @@ private struct SlowUpdateChecker: AppUpdateChecking {
 struct AppModelUpdateTests {
   @MainActor
   static func main() async {
+    testOfficialWebsiteContract()
     await testStateTransitionsStayNonBlocking()
     await testConcurrentChecksAreDeduplicated()
-    print("PASS: app update state stays non-blocking and deduplicates checks.")
+    print("PASS: app website and update state contracts are valid.")
+  }
+
+  @MainActor
+  private static func testOfficialWebsiteContract() {
+    let url = AppModel.officialWebsiteURL
+    precondition(url.absoluteString == "https://paletide.haoyunqiankun.com/")
+    precondition(url.scheme == "https")
+    precondition(url.host == "paletide.haoyunqiankun.com")
+    precondition(url.path == "/")
+    precondition(url.query == nil)
+    precondition(url.fragment == nil)
   }
 
   @MainActor

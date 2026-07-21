@@ -67,17 +67,23 @@ powershell -ExecutionPolicy Bypass -File .\windows\scripts\install-dream-skin.ps
 powershell -ExecutionPolicy Bypass -File .\windows\scripts\start-dream-skin.ps1
 ```
 
-On macOS, the first selected image fills all three artwork slots, after which
-each slot can be replaced independently. A live proportional crop preview lets
-users drag each image to choose its visible region. User imports stay local and
-are not covered by the bundled-asset manifest; users remain responsible for
-copyright, likeness, and trademark clearance before sharing a custom theme.
+On macOS, the default Standard Theme Studio starts with one image across all
+three artwork slots, then lets each slot be replaced, cropped, color-adjusted,
+and paired with glass, glow, and lightweight motion effects. Paletide 2.0 also
+adds a separate Designer Mode for local image, decorative-text, and shape
+layers, wide and compact compositions, a managed header decoration, and a
+composer corner decal. It never replaces native Codex navigation, copy, icons,
+or interactions. Drafts only affect Paletide's preview until the user explicitly
+saves and applies. User imports and editable composition sources stay local;
+users remain responsible for copyright, likeness, font, and trademark clearance.
 
 ## What it does
 
 - **Real UI** — Sidebar, cards, project picker, and input stay native. Not a fake full-window screenshot.
 - **Three artwork roles** — Home hero, home background, and task background are composed separately above the native interactive UI.
-- **Live crop preview** — Preview home/task layouts and drag each image to set its visible focal region before applying.
+- **Designer Mode** — Compose transparent artwork, decorative text, and shapes from templates or a blank canvas with separate wide and compact layouts.
+- **Theme Studio** — Edit or duplicate themes with independent artwork adjustments, automatic or manual palettes, glass materials, and bounded motion effects.
+- **Live preview** — Inspect home/task and light/dark states without changing the running Codex theme until explicitly applied.
 - **Backward compatible** — Existing single-image themes automatically reuse that image for all three roles.
 - **Saved themes** — Switch local themes from the macOS menu bar or Windows system tray.
 - **Restorable** — One-click restore to the stock look.

@@ -6,6 +6,7 @@ struct ThemeImagePreviewAnalysis {
   let safeArea: ThemeSafeArea
   let focusX: Double
   let focusY: Double
+  var accentRGB: ThemeAccentRGB? = nil
 }
 
 struct ThemeImagePreviewAsset {
@@ -64,6 +65,13 @@ private struct ThemePreviewPixelSample {
   let saturation: Double
 }
 
+private struct ThemePreviewAccentBin {
+  var weight = 0.0
+  var red = 0.0
+  var green = 0.0
+  var blue = 0.0
+}
+
 func analyzeThemePreviewImage(_ image: CGImage) -> ThemeImagePreviewAnalysis? {
   let ratio = Double(image.width) / Double(image.height)
   guard ratio.isFinite, ratio > 0 else { return nil }
@@ -92,6 +100,7 @@ func analyzeThemePreviewImage(_ image: CGImage) -> ThemeImagePreviewAnalysis? {
   guard rendered else { return nil }
 
   var samples = [ThemePreviewPixelSample?](repeating: nil, count: width * height)
+  var accentBins = [ThemePreviewAccentBin](repeating: ThemePreviewAccentBin(), count: 24)
   var lightTotal = 0.0
   var sampleCount = 0
   for y in 0..<height {
@@ -104,10 +113,18 @@ func analyzeThemePreviewImage(_ image: CGImage) -> ThemeImagePreviewAnalysis? {
       let green = min(255, Double(pixels[offset + 1]) * unpremultiply)
       let blue = min(255, Double(pixels[offset + 2]) * unpremultiply)
       let light = (0.2126 * red + 0.7152 * green + 0.0722 * blue) / 255
-      let saturation = hslSaturation(red: red, green: green, blue: blue)
-      samples[y * width + x] = ThemePreviewPixelSample(light: light, saturation: saturation)
+      let hsl = rgbToHSL(red: red, green: green, blue: blue)
+      samples[y * width + x] = ThemePreviewPixelSample(light: light, saturation: hsl.saturation)
       lightTotal += light
       sampleCount += 1
+      if hsl.saturation >= 0.16, hsl.lightness >= 0.16, hsl.lightness <= 0.86 {
+        let index = min(23, Int(floor(hsl.hue / 15)))
+        let weight = hsl.saturation * (1 - abs(hsl.lightness - 0.52) * 0.85)
+        accentBins[index].weight += weight
+        accentBins[index].red += red * weight
+        accentBins[index].green += green * weight
+        accentBins[index].blue += blue * weight
+      }
     }
   }
   guard sampleCount > 0 else { return nil }
@@ -177,17 +194,46 @@ func analyzeThemePreviewImage(_ image: CGImage) -> ThemeImagePreviewAnalysis? {
   if safeArea == .right { focusX = min(0.36, focusX) }
   focusX = min(0.88, max(0.12, focusX))
   focusY = min(0.82, max(0.18, focusY))
-  return ThemeImagePreviewAnalysis(safeArea: safeArea, focusX: focusX, focusY: focusY)
+  let accentBin = accentBins.max { $0.weight < $1.weight }
+  let accentRGB = accentBin.flatMap { bin -> ThemeAccentRGB? in
+    guard bin.weight > 0 else { return nil }
+    return ThemeAccentRGB(
+      red: bin.red / bin.weight,
+      green: bin.green / bin.weight,
+      blue: bin.blue / bin.weight
+    )
+  }
+  return ThemeImagePreviewAnalysis(
+    safeArea: safeArea,
+    focusX: focusX,
+    focusY: focusY,
+    accentRGB: accentRGB
+  )
 }
 
-private func hslSaturation(red: Double, green: Double, blue: Double) -> Double {
+private func rgbToHSL(
+  red: Double,
+  green: Double,
+  blue: Double
+) -> (hue: Double, saturation: Double, lightness: Double) {
   let r = red / 255
   let g = green / 255
   let b = blue / 255
   let maximum = max(r, max(g, b))
   let minimum = min(r, min(g, b))
   let delta = maximum - minimum
-  guard delta > 0 else { return 0 }
   let lightness = (maximum + minimum) / 2
-  return delta / max(0.000_001, 1 - abs(2 * lightness - 1))
+  guard delta > 0 else { return (0, 0, lightness) }
+  let saturation = lightness > 0.5
+    ? delta / (2 - maximum - minimum)
+    : delta / (maximum + minimum)
+  let hue: Double
+  if maximum == r {
+    hue = (g - b) / delta + (g < b ? 6 : 0)
+  } else if maximum == g {
+    hue = (b - r) / delta + 2
+  } else {
+    hue = (r - g) / delta + 4
+  }
+  return (hue * 60, saturation, lightness)
 }

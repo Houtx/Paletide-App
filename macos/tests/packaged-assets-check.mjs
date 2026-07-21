@@ -41,6 +41,8 @@ await regularFile(engineRoot, "ASSET_LICENSES.md", "engine asset license");
 await regularFile(engineRoot, "assets/license-public-key.pem", "license public key");
 const licenseCheckPath = await regularFile(engineRoot, "scripts/license-check.mjs", "license runtime check");
 await regularFile(engineRoot, "scripts/license-lease.mjs", "signed lease verifier");
+await regularFile(engineRoot, "scripts/theme-schema.mjs", "theme schema validator");
+await regularFile(engineRoot, "scripts/theme-transaction.mjs", "theme transaction runtime");
 const commonPath = await regularFile(engineRoot, "scripts/common-macos.sh", "macOS runtime helpers");
 await assertAbsent(path.join(engineRoot, "tests"), "development tests");
 await assertAbsent(path.join(engineRoot, "scripts", "license-test-node"), "test license wrapper");

@@ -2,6 +2,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
+import { validateThemeDocument } from "./theme-schema.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, "..");
@@ -233,5 +234,6 @@ if (focusY !== null) custom.art.focusY = focusY;
 if (Object.keys(artworks).length) custom.artworks = artworks;
 if (Object.keys(explicitColors).length) custom.colors = explicitColors;
 
+validateThemeDocument(custom, "Generated theme config");
 await atomicWrite(themePath, `${JSON.stringify(custom, null, 2)}\n`);
 console.log(`Saved custom theme “${custom.name}”.`);

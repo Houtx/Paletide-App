@@ -1,5 +1,9 @@
 import SwiftUI
 
+enum PaletideWindowID {
+  static let themeDesigner = "theme-designer"
+}
+
 @main
 struct PaletideApp: App {
   @StateObject private var model = AppModel()
@@ -17,6 +21,13 @@ struct PaletideApp: App {
       }
       CommandGroup(replacing: .newItem) { }
     }
+
+    Window("Paletide 设计师模式", id: PaletideWindowID.themeDesigner) {
+      ThemeDesignerWindowHost()
+        .environmentObject(model)
+    }
+    .defaultSize(width: 1_240, height: 760)
+    .windowResizability(.contentMinSize)
 
     MenuBarExtra("Paletide", systemImage: "paintpalette.fill") {
       MenuBarView()

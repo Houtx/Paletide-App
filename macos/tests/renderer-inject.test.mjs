@@ -14,6 +14,15 @@ assert.doesNotMatch(
   /main\.main-surface\s*>\s*header\.app-header-tint\s*\{[^}]*\b(?:position|z-index)\s*:/,
   "The skin must preserve Codex's native fixed header so the side-panel toggle remains reachable.",
 );
+for (const [variable, selector] of [
+  ["--dream-skin-suggestion-cards-art", /group\\\/home-suggestions button/],
+  ["--dream-skin-composer-art", /composer-surface-chrome/],
+  ["--dream-skin-sidebar-art", /aside\.app-shell-left-panel/],
+]) {
+  assert.ok(css.includes(`background-image: var(${variable}, none) !important;`),
+    `${variable} must drive a native container background.`);
+  assert.match(css, selector, `${variable} must remain scoped to its native container.`);
+}
 assert.doesNotMatch(
   css,
   /main\.main-surface:not\(\.dream-skin-home-shell\)\s*>\s*\*\s*\{[^}]*\bposition\s*:/,
@@ -351,9 +360,92 @@ assert.match(
 );
 assert.match(
   css,
-  /data-dream-resizing="true"\]\s*\{[\s\S]{0,300}--dream-skin-home-hero-art:\s*none !important;[\s\S]{0,200}--dream-skin-task-background-art:\s*none !important;/,
+  /data-dream-resizing="true"\]\s*\{[\s\S]{0,300}--dream-skin-home-hero-art:\s*none !important;[\s\S]{0,400}--dream-skin-sidebar-art:\s*none !important;/,
   "Live resizing must suspend all large artwork until the trailing resize pass.",
 );
+assert.match(
+  css,
+  /data-dream-effects="true"[\s\S]{0,2400}--ds-home-hero-art-brightness[\s\S]{0,120}--ds-home-hero-art-saturation/s,
+  "Theme Studio artwork filters must remain opt-in and variable driven.",
+);
+assert.match(
+  css,
+  /data-dream-glow="soft"[\s\S]{0,600}\.composer-surface-chrome:focus-within/s,
+  "Theme glow must provide a keyboard-safe composer focus treatment.",
+);
+assert.match(
+  css,
+  /#codex-dream-skin-effects\.dream-skin-effects\s*\{[^}]*contain:\s*strict;[^}]*pointer-events:\s*none;/s,
+  "The dynamic home decoration must be isolated and unable to intercept input.",
+);
+const starAnimationStart = css.indexOf("@keyframes dream-skin-star-drift");
+const starAnimationEnd = css.indexOf("\n}\n", starAnimationStart) + 3;
+assert.ok(starAnimationStart >= 0 && starAnimationEnd > starAnimationStart,
+  "The dynamic star animation must remain present.");
+const starAnimation = css.slice(starAnimationStart, starAnimationEnd);
+assert.match(starAnimation, /transform:/);
+assert.match(starAnimation, /opacity:/);
+assert.doesNotMatch(starAnimation, /(?:top|left|filter|background|box-shadow)\s*:/,
+  "Dynamic stars may animate only transform and opacity.");
+assert.match(
+  css,
+  /data-dream-effects-paused="true"[\s\S]{0,240}#codex-dream-skin-effects[\s\S]{0,160}display:\s*none !important;/,
+  "Paused effects must hide the continuous decoration layer.",
+);
+assert.match(
+  css,
+  /@media \(prefers-reduced-motion: reduce\)[\s\S]{0,420}#codex-dream-skin-effects\s*\{\s*display:\s*none !important;/,
+  "Reduced Motion must disable the dynamic decoration layer.",
+);
+assert.doesNotMatch(
+  template,
+  /(?:setInterval|setTimeout)\([^)]*(?:star|particle|effect)/i,
+  "Theme effects must not add a JavaScript animation timer.",
+);
+assert.match(
+  template,
+  /THEME\.schemaVersion === 2 && THEME\.kind === "composition"/,
+  "Designer rendering must require the explicit schemaVersion 2 composition contract.",
+);
+assert.match(
+  template,
+  /normalizedPayload\?\.variants[\s\S]{0,1400}payloadVariant\.roles[\s\S]{0,1000}payloadVariant\.decorations/,
+  "The renderer must consume variant artwork and decoration asset mappings.",
+);
+assert.match(
+  template,
+  /window\.innerWidth < COMPOSITION_BREAKPOINT \? "compact" : "wide"/,
+  "Composition variants must switch at the fixed 900px viewport breakpoint.",
+);
+assert.doesNotMatch(
+  template,
+  /(?:getBoundingClientRect|offsetWidth|offsetHeight|clientWidth|clientHeight)\s*[;(]/,
+  "Composition reconciliation must not measure native DOM geometry.",
+);
+for (const variable of [
+  "--ds-composition-hero-height",
+  "--ds-composition-content-width",
+  "--ds-composition-outer-margin",
+  "--ds-composition-card-gap",
+  "--ds-composition-card-overlap",
+]) {
+  assert.match(css, new RegExp(variable), `Designer CSS must consume ${variable}.`);
+}
+assert.match(
+  css,
+  /\.dream-skin-composition-decoration\s*\{[^}]*pointer-events:\s*none;[^}]*opacity:\s*var\(--ds-decoration-opacity/s,
+  "Designer decorations must be visual-only and unable to intercept native controls.",
+);
+for (const animationName of ["dream-skin-decoration-float", "dream-skin-decoration-pulse"]) {
+  const start = css.indexOf(`@keyframes ${animationName}`);
+  const end = css.indexOf("\n}\n", start) + 3;
+  assert.ok(start >= 0 && end > start, `${animationName} must be present.`);
+  const animation = css.slice(start, end);
+  assert.match(animation, /transform:/);
+  assert.match(animation, /opacity:/);
+  assert.doesNotMatch(animation, /(?:top|right|bottom|left|filter|background|box-shadow)\s*:/,
+    `${animationName} may animate only transform and opacity.`);
+}
 
 function createStyleDeclaration() {
   const values = new Map();
@@ -383,14 +475,24 @@ function createFixture(theme, {
   nativeShell = "light",
   analysisFixture = null,
   analysisCache = null,
+  homeRoute = false,
+  reducedMotion = false,
+  hidden = false,
+  viewportWidth = 1200,
+  headerAnchor = true,
+  composerAnchor = true,
 } = {}) {
   let fixtureShell = nativeShell;
+  let fixtureHomeRoute = homeRoute;
+  let fixtureReducedMotion = reducedMotion;
+  let fixtureViewportWidth = viewportWidth;
   const nodes = new Map();
   const attributes = new Map();
   const bodyAttributes = new Map();
   const observers = [];
   const timers = new Map();
   const windowListeners = new Map();
+  const documentListeners = new Map();
   let nextTimer = 1;
   let nextBlob = 1;
   const rootStyle = createStyleDeclaration();
@@ -418,6 +520,16 @@ function createFixture(theme, {
   const shellMain = {
     classList: createClassList(),
   };
+  const home = {
+    classList: createClassList(),
+    querySelector() { return null; },
+    querySelectorAll() { return []; },
+  };
+  const homeIndicator = {
+    closest(selector) { return selector === '[role="main"]' ? home : null; },
+  };
+  let header = null;
+  let composer = null;
 
   const createElement = (tagName) => {
     if (tagName === "canvas" && analysisFixture) {
@@ -433,52 +545,108 @@ function createFixture(theme, {
       };
     }
     const childNodes = new Map();
+    const elementAttributes = new Map();
     const element = {
       id: "",
       dataset: {},
       style: createStyleDeclaration(),
       classList: createClassList(),
       parentElement: null,
+      src: "",
       textContent: "",
       innerHTML: "",
-      setAttribute() {},
+      children: [],
+      appendChild(node) {
+        node.parentElement = element;
+        element.children.push(node);
+        if (node.id) nodes.set(node.id, node);
+      },
+      getAttribute(name) { return elementAttributes.get(name) ?? null; },
+      setAttribute(name, value) { elementAttributes.set(name, String(value)); },
       querySelector(selector) {
         if (!childNodes.has(selector)) childNodes.set(selector, { textContent: "" });
         return childNodes.get(selector);
       },
-      remove() { if (element.id) nodes.delete(element.id); },
+      remove() {
+        if (element.id) nodes.delete(element.id);
+        if (Array.isArray(element.parentElement?.children)) {
+          element.parentElement.children = element.parentElement.children.filter((child) => child !== element);
+        }
+        element.parentElement = null;
+      },
     };
     return element;
   };
+  if (headerAnchor) {
+    header = createElement("header");
+    header.classList.add("app-header-tint");
+    header.parentElement = shellMain;
+  }
+  if (composerAnchor) {
+    composer = createElement("div");
+    composer.classList.add("composer-surface-chrome");
+    composer.parentElement = home;
+  }
 
   const document = {
     documentElement: root,
     head: root,
     body,
+    hidden,
     createElement,
     getElementById(id) { return nodes.get(id) ?? null; },
     querySelector(selector) {
       if (selector === "main.main-surface" || selector === "main") return shellMain;
+      if (selector === '[data-testid="home-icon"]') return fixtureHomeRoute ? homeIndicator : null;
+      if (selector === "main.main-surface > header.app-header-tint") {
+        return fixtureHomeRoute ? header : null;
+      }
+      if (selector === ".composer-surface-chrome") return fixtureHomeRoute ? composer : null;
       return null;
     },
-    querySelectorAll() { return []; },
+    querySelectorAll(selector) {
+      if (selector === '[role="main"]') return fixtureHomeRoute ? [home] : [];
+      if (selector === '[role="main"].dream-skin-home') {
+        return home.classList.contains("dream-skin-home") ? [home] : [];
+      }
+      if (selector === ".dream-skin-home") return home.classList.contains("dream-skin-home") ? [home] : [];
+      return [];
+    },
+    addEventListener(name, handler) {
+      if (!documentListeners.has(name)) documentListeners.set(name, new Set());
+      documentListeners.get(name).add(handler);
+    },
+    removeEventListener(name, handler) { documentListeners.get(name)?.delete(handler); },
   };
-  const mediaQuery = {
-    matches: false,
-    addEventListener() {},
-    removeEventListener() {},
+  const createMediaQuery = (matches) => ({
+    matches,
+    listeners: new Set(),
+    addEventListener(name, handler) { if (name === "change") this.listeners.add(handler); },
+    removeEventListener(name, handler) { if (name === "change") this.listeners.delete(handler); },
+    dispatch() { for (const handler of this.listeners) handler({ matches: this.matches }); },
+  });
+  const colorMediaQuery = createMediaQuery(false);
+  const motionMediaQuery = createMediaQuery(reducedMotion);
+  const mediaQueries = {
+    color: colorMediaQuery,
+    motion: motionMediaQuery,
   };
   const revokedUrls = [];
   const createdUrls = [];
   const window = {
+    get innerWidth() { return fixtureViewportWidth; },
     addEventListener(name, handler) {
       if (!windowListeners.has(name)) windowListeners.set(name, new Set());
       windowListeners.get(name).add(handler);
     },
     removeEventListener(name, handler) { windowListeners.get(name)?.delete(handler); },
-    matchMedia() {
-      mediaQuery.matches = fixtureShell === "dark";
-      return mediaQuery;
+    matchMedia(query) {
+      if (query === "(prefers-reduced-motion: reduce)") {
+        motionMediaQuery.matches = fixtureReducedMotion;
+        return motionMediaQuery;
+      }
+      colorMediaQuery.matches = fixtureShell === "dark";
+      return colorMediaQuery;
     },
   };
   if (analysisCache) window.__CODEX_DREAM_SKIN_ANALYSIS_CACHE__ = analysisCache;
@@ -553,6 +721,10 @@ function createFixture(theme, {
     bodyAttributes,
     context,
     createdUrls,
+    document,
+    documentListeners,
+    header,
+    composer,
     flushTimers,
     nodes,
     observers,
@@ -562,12 +734,24 @@ function createFixture(theme, {
     root,
     rootStyle,
     timers,
+    mediaQueries,
     window,
     dispatchWindowEvent(name) {
       for (const handler of windowListeners.get(name) ?? []) handler();
     },
     windowListeners,
     setNativeShell(value) { fixtureShell = value; },
+    setHomeRoute(value) { fixtureHomeRoute = value; },
+    setViewportWidth(value) { fixtureViewportWidth = value; },
+    setHidden(value) {
+      document.hidden = value;
+      for (const handler of documentListeners.get("visibilitychange") ?? []) handler();
+    },
+    setReducedMotion(value) {
+      fixtureReducedMotion = value;
+      motionMediaQuery.matches = value;
+      motionMediaQuery.dispatch();
+    },
   };
 }
 
@@ -603,6 +787,455 @@ assert.equal(defaultMetrics.routePasses, 2);
 assert.equal(defaultMetrics.layoutReads, 0, "Subtree mutations must not force shell layout reads.");
 defaults.observers[1].callback([]);
 assert.equal(defaults.timers.size, 0, "A drained native-shell probe must not schedule another ensure pass.");
+assert.equal(defaults.attributes.has("data-dream-effects"), false,
+  "Legacy themes must not opt into Theme Studio rendering.");
+assert.equal(defaults.nodes.has("codex-dream-skin-effects"), false,
+  "Legacy themes must not create a decoration layer.");
+assert.equal(defaults.rootStyle.values.has("--ds-surface-opacity"), false,
+  "Legacy themes must not receive effect variables.");
+assert.equal(defaults.attributes.has("data-dream-composition"), false,
+  "SchemaVersion 1 themes must not opt into designer rendering.");
+assert.equal(defaults.rootStyle.values.has("--ds-composition-hero-height"), false,
+  "SchemaVersion 1 themes must not receive designer layout variables.");
+assert.equal(defaults.nodes.has("codex-dream-skin-home-header-badge"), false);
+assert.equal(defaults.nodes.has("codex-dream-skin-composer-corner-decal"), false);
+
+const effectsTheme = {
+  id: "effects-contract",
+  appearance: "dark",
+  artworkLayout: "layered",
+  art: { safeArea: "center", taskMode: "ambient" },
+  artworks: {
+    homeHero: {
+      image: "hero.png",
+      effects: { opacity: 0.58, brightness: 1.18, saturation: 1.42, blur: 3, scrim: 0.22 },
+    },
+    homeBackground: { image: "home.png" },
+    taskBackground: {
+      image: "task.png",
+      effects: { opacity: 0.76, scrim: 0.31 },
+    },
+  },
+  effects: {
+    artwork: { opacity: 0.91, brightness: 0.94, saturation: 1.08, blur: 1, scrim: 0.12 },
+    surface: {
+      material: "crystal", opacity: 0.66, blur: 24, border: 0.73, cornerRadius: 17, shadow: 0.64,
+    },
+    glow: { mode: "vivid", intensity: 0.82 },
+    motion: { mode: "dynamic", intensity: 0.62 },
+  },
+};
+const effectsFixture = createFixture(effectsTheme, { homeRoute: true });
+vm.runInNewContext(effectsFixture.payload, effectsFixture.context);
+assert.equal(effectsFixture.attributes.get("data-dream-effects"), "true");
+assert.equal(effectsFixture.attributes.get("data-dream-surface-material"), "crystal");
+assert.equal(effectsFixture.attributes.get("data-dream-glow"), "vivid");
+assert.equal(effectsFixture.attributes.get("data-dream-motion"), "dynamic");
+assert.equal(effectsFixture.attributes.get("data-dream-route"), "home");
+assert.equal(effectsFixture.attributes.get("data-dream-effects-paused"), "false");
+assert.equal(effectsFixture.rootStyle.values.get("--ds-surface-opacity"), "0.66");
+assert.equal(effectsFixture.rootStyle.values.get("--ds-surface-blur"), "24px");
+assert.equal(effectsFixture.rootStyle.values.get("--ds-surface-radius"), "17px");
+assert.equal(effectsFixture.rootStyle.values.get("--ds-glow-intensity"), "0.82");
+assert.equal(effectsFixture.rootStyle.values.get("--ds-motion-intensity"), "0.62");
+assert.equal(effectsFixture.rootStyle.values.get("--ds-home-hero-art-opacity"), "0.58");
+assert.equal(effectsFixture.rootStyle.values.get("--ds-home-hero-art-brightness"), "1.18");
+assert.equal(effectsFixture.rootStyle.values.get("--ds-home-background-art-opacity"), "0.91");
+assert.equal(effectsFixture.rootStyle.values.get("--ds-task-background-art-opacity"), "0.76");
+assert.equal(effectsFixture.rootStyle.values.get("--ds-task-background-art-brightness"), "0.94");
+const effectLayer = effectsFixture.nodes.get("codex-dream-skin-effects");
+assert.ok(effectLayer, "A dynamic home theme must create its decoration layer.");
+assert.equal(effectLayer.getAttribute("aria-hidden"), "true");
+assert.equal(effectLayer.getAttribute("role"), "presentation");
+assert.equal(effectLayer.children.length, 8, "The decoration layer must contain exactly eight stars.");
+effectsFixture.window.__CODEX_DREAM_SKIN_STATE__.ensure();
+assert.equal(effectsFixture.nodes.get("codex-dream-skin-effects"), effectLayer,
+  "Repeated reconciliation must reuse the one decoration layer.");
+
+const zeroIntensityFixture = createFixture({
+  ...effectsTheme,
+  id: "effects-zero-intensity",
+  effects: {
+    ...effectsTheme.effects,
+    glow: { mode: "vivid", intensity: 0 },
+    motion: { mode: "dynamic", intensity: 0 },
+  },
+}, { homeRoute: true });
+vm.runInNewContext(zeroIntensityFixture.payload, zeroIntensityFixture.context);
+assert.equal(zeroIntensityFixture.attributes.get("data-dream-glow"), "off",
+  "Zero glow intensity must be equivalent to disabling glow.");
+assert.equal(zeroIntensityFixture.attributes.get("data-dream-motion"), "off",
+  "Zero motion intensity must be equivalent to disabling motion.");
+assert.equal(zeroIntensityFixture.nodes.has("codex-dream-skin-effects"), false,
+  "Zero motion intensity must not create a continuous decoration layer.");
+assert.equal(zeroIntensityFixture.window.__CODEX_DREAM_SKIN_STATE__.cleanup(), true);
+
+effectsFixture.dispatchWindowEvent("resize");
+assert.equal(effectsFixture.attributes.get("data-dream-effects-paused"), "true");
+effectsFixture.flushTimers(180);
+assert.equal(effectsFixture.attributes.get("data-dream-effects-paused"), "false");
+effectsFixture.setHidden(true);
+assert.equal(effectsFixture.attributes.get("data-dream-effects-paused"), "true");
+effectsFixture.setHidden(false);
+assert.equal(effectsFixture.attributes.get("data-dream-effects-paused"), "false");
+effectsFixture.setReducedMotion(true);
+assert.equal(effectsFixture.attributes.get("data-dream-effects-paused"), "true");
+effectsFixture.setReducedMotion(false);
+assert.equal(effectsFixture.attributes.get("data-dream-effects-paused"), "false");
+
+effectsFixture.setHomeRoute(false);
+effectsFixture.window.__CODEX_DREAM_SKIN_STATE__.ensure({ root: false, route: true });
+assert.equal(effectsFixture.attributes.get("data-dream-route"), "task");
+assert.equal(effectsFixture.nodes.has("codex-dream-skin-effects"), false,
+  "Task routes must remove continuous decoration.");
+effectsFixture.setHomeRoute(true);
+effectsFixture.window.__CODEX_DREAM_SKIN_STATE__.ensure({ root: false, route: true });
+assert.equal(effectsFixture.nodes.get("codex-dream-skin-effects")?.children.length, 8);
+
+vm.runInNewContext(effectsFixture.payloadFor({
+  ...effectsTheme,
+  id: "effects-hot-reapply",
+  effects: {
+    ...effectsTheme.effects,
+    glow: { mode: "soft", intensity: 0.34 },
+  },
+}), effectsFixture.context);
+assert.equal(effectsFixture.attributes.get("data-dream-glow"), "soft");
+assert.equal(effectsFixture.rootStyle.values.get("--ds-glow-intensity"), "0.34");
+assert.equal(effectsFixture.nodes.get("codex-dream-skin-effects")?.children.length, 8,
+  "Hot reapply must leave one complete decoration layer.");
+assert.equal(effectsFixture.documentListeners.get("visibilitychange")?.size, 1,
+  "Hot reapply must replace its visibility listener.");
+
+vm.runInNewContext(effectsFixture.payloadFor({
+  id: "effects-to-legacy",
+  appearance: "dark",
+  art: { safeArea: "center", taskMode: "ambient" },
+}), effectsFixture.context);
+assert.equal(effectsFixture.attributes.has("data-dream-effects"), false,
+  "Hot reapply to a legacy theme must remove effect attributes.");
+assert.equal(effectsFixture.rootStyle.values.has("--ds-surface-opacity"), false,
+  "Hot reapply to a legacy theme must remove effect variables.");
+assert.equal(effectsFixture.nodes.has("codex-dream-skin-effects"), false,
+  "Hot reapply to a legacy theme must remove the decoration layer.");
+assert.equal(effectsFixture.documentListeners.get("visibilitychange")?.size, 0,
+  "Hot reapply to a legacy theme must remove the effect visibility listener.");
+
+const effectsState = effectsFixture.window.__CODEX_DREAM_SKIN_STATE__;
+assert.equal(effectsState.cleanup(), true);
+assert.equal(effectsFixture.attributes.has("data-dream-effects"), false);
+assert.equal(effectsFixture.attributes.has("data-dream-effects-paused"), false);
+assert.equal(effectsFixture.attributes.has("data-dream-route"), false);
+assert.equal(effectsFixture.rootStyle.values.has("--ds-surface-opacity"), false);
+assert.equal(effectsFixture.rootStyle.values.has("--ds-home-hero-art-opacity"), false);
+assert.equal(effectsFixture.nodes.has("codex-dream-skin-effects"), false);
+assert.equal(effectsFixture.documentListeners.get("visibilitychange")?.size, 0);
+
+const compositionTheme = {
+  schemaVersion: 2,
+  kind: "composition",
+  id: "composition-contract",
+  appearance: "dark",
+  art: { safeArea: "center", taskMode: "ambient" },
+  artworks: {
+    homeHero: { image: "fallback-hero.png" },
+    homeBackground: { image: "fallback-home.png" },
+    taskBackground: { image: "task.png" },
+  },
+  variants: {
+    wide: {
+      artworks: {
+        homeHero: { image: "wide-hero.jpg", focusX: 0.68, focusY: 0.42 },
+        homeBackground: { image: "wide-home.jpg" },
+      },
+      decorations: {
+        homeHeaderBadge: { image: "wide-badge.png", opacity: 0.78, motion: "float" },
+        composerCornerDecal: { image: "wide-decal.png", opacity: 0.64, motion: "pulse" },
+      },
+    },
+    compact: {
+      artworks: {
+        homeHero: { image: "compact-hero.jpg", focusX: 0.44, focusY: 0.5 },
+        homeBackground: { image: "compact-home.jpg" },
+      },
+      decorations: {
+        homeHeaderBadge: { image: "compact-badge.png", opacity: 0.9, motion: "pulse" },
+        composerCornerDecal: { image: "compact-decal.png", opacity: 0.52, motion: "off" },
+      },
+    },
+  },
+  components: {
+    layout: { heroHeight: 486, contentWidth: 1280, outerMargin: 42, cardGap: 21, cardOverlap: 74 },
+    homeHero: {
+      surface: { material: "crystal", opacity: 0.7, blur: 22, border: 0.72, cornerRadius: 18, shadow: 0.8 },
+      glow: { mode: "vivid", intensity: 0.86 },
+    },
+    suggestionCards: {
+      surface: { material: "glass", opacity: 0.76, blur: 18, border: 0.6, cornerRadius: 16, shadow: 0.62 },
+      glow: { mode: "soft", intensity: 0.58 },
+    },
+    composer: {
+      surface: { material: "solid", opacity: 0.94, blur: 0, border: 0.54, cornerRadius: 14, shadow: 0.5 },
+      glow: { mode: "vivid", intensity: 0.7 },
+    },
+    sidebar: {
+      surface: { material: "crystal", opacity: 0.68, blur: 24, border: 0.44, cornerRadius: 12, shadow: 0.46 },
+      glow: { mode: "off", intensity: 0 },
+    },
+  },
+  composition: { template: "neonStage" },
+};
+const compositionPayload = {
+  assets: {
+    fallbackHero: "data:image/png;base64,AA==",
+    fallbackHome: "data:image/png;base64,AQ==",
+    task: "data:image/png;base64,Ag==",
+    wideHero: "data:image/jpeg;base64,Aw==",
+    wideHome: "data:image/jpeg;base64,BA==",
+    wideBadge: "data:image/png;base64,BQ==",
+    wideDecal: "data:image/png;base64,Bg==",
+    compactHero: "data:image/jpeg;base64,Bw==",
+    compactHome: "data:image/jpeg;base64,CA==",
+    compactBadge: "data:image/png;base64,CQ==",
+    compactDecal: "data:image/png;base64,Cg==",
+    wideSuggestionCards: "data:image/jpeg;base64,Cw==",
+    wideComposer: "data:image/jpeg;base64,DA==",
+    wideSidebar: "data:image/jpeg;base64,DQ==",
+    compactSuggestionCards: "data:image/jpeg;base64,Dg==",
+    compactComposer: "data:image/jpeg;base64,Dw==",
+    compactSidebar: "data:image/jpeg;base64,EA==",
+  },
+  roles: { homeHero: "fallbackHero", homeBackground: "fallbackHome", taskBackground: "task" },
+  variants: {
+    wide: {
+      roles: {
+        homeHero: "wideHero",
+        homeBackground: "wideHome",
+        suggestionCards: "wideSuggestionCards",
+        composer: "wideComposer",
+        sidebar: "wideSidebar",
+      },
+      decorations: { homeHeaderBadge: "wideBadge", composerCornerDecal: "wideDecal" },
+    },
+    compact: {
+      roles: {
+        homeHero: "compactHero",
+        homeBackground: "compactHome",
+        suggestionCards: "compactSuggestionCards",
+        composer: "compactComposer",
+        sidebar: "compactSidebar",
+      },
+      decorations: { homeHeaderBadge: "compactBadge", composerCornerDecal: "compactDecal" },
+    },
+  },
+};
+const composition = createFixture(compositionTheme, { homeRoute: true, viewportWidth: 1200 });
+vm.runInNewContext(
+  composition.payloadFor(compositionTheme, ".composition {}", compositionPayload),
+  composition.context,
+);
+const compositionWithoutContainerPayload = structuredClone(compositionPayload);
+for (const layout of ["wide", "compact"]) {
+  delete compositionWithoutContainerPayload.variants[layout].roles.suggestionCards;
+  delete compositionWithoutContainerPayload.variants[layout].roles.composer;
+  delete compositionWithoutContainerPayload.variants[layout].roles.sidebar;
+}
+const compositionWithoutContainerArt = createFixture(
+  compositionTheme,
+  { homeRoute: true, viewportWidth: 1200 },
+);
+vm.runInNewContext(
+  compositionWithoutContainerArt.payloadFor(
+    compositionTheme,
+    ".composition-without-containers {}",
+    compositionWithoutContainerPayload,
+  ),
+  compositionWithoutContainerArt.context,
+);
+assert.equal(
+  compositionWithoutContainerArt.rootStyle.values.has("--dream-skin-suggestion-cards-art"),
+  false,
+);
+assert.equal(
+  compositionWithoutContainerArt.rootStyle.values.has("--dream-skin-composer-art"),
+  false,
+);
+assert.equal(
+  compositionWithoutContainerArt.rootStyle.values.has("--dream-skin-sidebar-art"),
+  false,
+  "Optional container artwork must not fall back to an unrelated theme image.",
+);
+assert.equal(compositionWithoutContainerArt.window.__CODEX_DREAM_SKIN_STATE__.cleanup(), true);
+assert.equal(composition.attributes.get("data-dream-composition"), "true");
+assert.equal(composition.attributes.get("data-dream-composition-layout"), "wide");
+assert.equal(composition.attributes.get("data-dream-route"), "home");
+assert.equal(composition.window.__CODEX_DREAM_SKIN_STATE__.metrics.layoutReads, 0);
+assert.equal(composition.attributes.get("data-dream-effects"), undefined,
+  "Composition component styles must not accidentally opt into v1 global effects.");
+assert.equal(composition.rootStyle.values.get("--ds-composition-hero-height"), "486px");
+assert.equal(composition.rootStyle.values.get("--ds-composition-content-width"), "1280px");
+assert.equal(composition.rootStyle.values.get("--ds-composition-outer-margin"), "42px");
+assert.equal(composition.rootStyle.values.get("--ds-composition-card-gap"), "21px");
+assert.equal(composition.rootStyle.values.get("--ds-composition-card-overlap"), "74px");
+assert.equal(composition.attributes.get("data-dream-component-home-hero-material"), "crystal");
+assert.equal(composition.attributes.get("data-dream-component-suggestion-cards-glow"), "soft");
+assert.equal(composition.attributes.get("data-dream-component-composer-material"), "solid");
+assert.equal(composition.rootStyle.values.get("--ds-home-hero-glow-intensity"), "0.86");
+assert.equal(composition.rootStyle.values.get("--ds-composer-surface-opacity"), "0.94");
+assert.equal(composition.rootStyle.values.get("--dream-skin-home-hero-art"), 'url("blob:fixture-4")');
+assert.equal(composition.rootStyle.values.get("--dream-skin-home-background-art"), 'url("blob:fixture-5")');
+assert.equal(composition.rootStyle.values.get("--dream-skin-task-background-art"), 'url("blob:fixture-3")');
+assert.equal(composition.rootStyle.values.get("--dream-skin-suggestion-cards-art"), 'url("blob:fixture-12")');
+assert.equal(composition.rootStyle.values.get("--dream-skin-composer-art"), 'url("blob:fixture-13")');
+assert.equal(composition.rootStyle.values.get("--dream-skin-sidebar-art"), 'url("blob:fixture-14")');
+const wideBadge = composition.nodes.get("codex-dream-skin-home-header-badge");
+const wideDecal = composition.nodes.get("codex-dream-skin-composer-corner-decal");
+assert.ok(wideBadge && wideDecal, "Both configured designer decorations must mount on the home route.");
+assert.equal(wideBadge.parentElement, composition.header);
+assert.equal(wideDecal.parentElement, composition.composer);
+assert.equal(wideBadge.getAttribute("aria-hidden"), "true");
+assert.equal(wideDecal.getAttribute("aria-hidden"), "true");
+assert.equal(wideBadge.getAttribute("data-dream-decoration-motion"), "float");
+assert.equal(wideDecal.getAttribute("data-dream-decoration-motion"), "pulse");
+assert.equal(wideBadge.style.values.get("--ds-decoration-opacity"), "0.78");
+assert.equal(wideDecal.style.values.get("--ds-decoration-opacity"), "0.64");
+assert.equal(composition.attributes.get("data-dream-composition-degraded"), "false");
+composition.window.__CODEX_DREAM_SKIN_STATE__.ensure();
+assert.equal(composition.nodes.get("codex-dream-skin-home-header-badge"), wideBadge);
+assert.equal(composition.nodes.get("codex-dream-skin-composer-corner-decal"), wideDecal,
+  "Repeated reconciliation must keep exactly one node per designer slot.");
+
+composition.setViewportWidth(899);
+composition.dispatchWindowEvent("resize");
+assert.equal(composition.attributes.get("data-dream-effects-paused"), "true");
+composition.flushTimers(180);
+assert.equal(composition.attributes.get("data-dream-composition-layout"), "compact");
+assert.equal(composition.attributes.get("data-dream-effects-paused"), "false");
+assert.equal(composition.rootStyle.values.get("--dream-skin-home-hero-art"), 'url("blob:fixture-8")');
+assert.equal(composition.rootStyle.values.get("--dream-skin-home-background-art"), 'url("blob:fixture-9")');
+assert.equal(composition.rootStyle.values.get("--dream-skin-suggestion-cards-art"), 'url("blob:fixture-15")');
+assert.equal(composition.rootStyle.values.get("--dream-skin-composer-art"), 'url("blob:fixture-16")');
+assert.equal(composition.rootStyle.values.get("--dream-skin-sidebar-art"), 'url("blob:fixture-17")');
+assert.equal(wideBadge.src, "blob:fixture-10");
+assert.equal(wideDecal.src, "blob:fixture-11");
+assert.equal(wideBadge.getAttribute("data-dream-decoration-motion"), "pulse");
+assert.equal(wideDecal.getAttribute("data-dream-decoration-motion"), "off");
+
+composition.setViewportWidth(900);
+composition.dispatchWindowEvent("resize");
+composition.flushTimers(180);
+assert.equal(composition.attributes.get("data-dream-composition-layout"), "wide",
+  "The 900px boundary itself belongs to the wide layout.");
+composition.setHidden(true);
+assert.equal(composition.attributes.get("data-dream-effects-paused"), "true");
+composition.setHidden(false);
+composition.setReducedMotion(true);
+assert.equal(composition.attributes.get("data-dream-effects-paused"), "true");
+composition.setReducedMotion(false);
+assert.equal(composition.attributes.get("data-dream-effects-paused"), "false");
+
+composition.setHomeRoute(false);
+composition.window.__CODEX_DREAM_SKIN_STATE__.ensure({ root: false, route: true });
+assert.equal(composition.attributes.get("data-dream-route"), "task");
+assert.equal(composition.nodes.has("codex-dream-skin-home-header-badge"), false);
+assert.equal(composition.nodes.has("codex-dream-skin-composer-corner-decal"), false,
+  "Task routes must remove both designer decorations.");
+composition.setHomeRoute(true);
+composition.window.__CODEX_DREAM_SKIN_STATE__.ensure({ root: false, route: true });
+assert.ok(composition.nodes.get("codex-dream-skin-home-header-badge"));
+assert.ok(composition.nodes.get("codex-dream-skin-composer-corner-decal"));
+
+const missingCompositionAnchors = createFixture(compositionTheme, {
+  homeRoute: true,
+  headerAnchor: false,
+  composerAnchor: false,
+});
+vm.runInNewContext(
+  missingCompositionAnchors.payloadFor(compositionTheme, ".missing {}", compositionPayload),
+  missingCompositionAnchors.context,
+);
+assert.equal(missingCompositionAnchors.attributes.get("data-dream-composition-degraded"), "true");
+assert.deepEqual(
+  [...missingCompositionAnchors.window.__CODEX_DREAM_SKIN_STATE__.compatibilityDegradations].sort(),
+  ["composerCornerDecal", "homeHeaderBadge"],
+  "Missing stable anchors must be reported as a compatibility degradation.",
+);
+assert.equal(missingCompositionAnchors.nodes.has("codex-dream-skin-home-header-badge"), false);
+assert.equal(missingCompositionAnchors.nodes.has("codex-dream-skin-composer-corner-decal"), false);
+assert.equal(missingCompositionAnchors.window.__CODEX_DREAM_SKIN_STATE__.cleanup(), true);
+
+const clampedCompositionTheme = {
+  ...compositionTheme,
+  id: "composition-clamped-runtime",
+  components: {
+    ...compositionTheme.components,
+    layout: { heroHeight: -1, contentWidth: 9000, outerMargin: 99, cardGap: 1, cardOverlap: 999 },
+  },
+};
+const clampedComposition = createFixture(clampedCompositionTheme);
+vm.runInNewContext(
+  clampedComposition.payloadFor(clampedCompositionTheme, ".clamped {}", compositionPayload),
+  clampedComposition.context,
+);
+assert.equal(clampedComposition.rootStyle.values.get("--ds-composition-hero-height"), "260px");
+assert.equal(clampedComposition.rootStyle.values.get("--ds-composition-content-width"), "1320px");
+assert.equal(clampedComposition.rootStyle.values.get("--ds-composition-outer-margin"), "48px");
+assert.equal(clampedComposition.rootStyle.values.get("--ds-composition-card-gap"), "8px");
+assert.equal(clampedComposition.rootStyle.values.get("--ds-composition-card-overlap"), "96px");
+assert.equal(clampedComposition.window.__CODEX_DREAM_SKIN_STATE__.cleanup(), true);
+
+const compositionMotionTheme = {
+  ...compositionTheme,
+  id: "composition-motion-contract",
+  effects: {
+    surface: { material: "glass", opacity: 0.72 },
+    glow: { mode: "soft", intensity: 0.5 },
+    motion: { mode: "dynamic", intensity: 0.9 },
+  },
+};
+const compositionMotion = createFixture(compositionMotionTheme, { homeRoute: true });
+vm.runInNewContext(
+  compositionMotion.payloadFor(compositionMotionTheme, ".composition-motion {}", compositionPayload),
+  compositionMotion.context,
+);
+assert.equal(compositionMotion.attributes.get("data-dream-effects"), "true");
+assert.equal(compositionMotion.attributes.get("data-dream-motion"), "off",
+  "Designer themes must reserve continuous motion for their off/float/pulse decoration contract.");
+assert.equal(compositionMotion.rootStyle.values.get("--ds-motion-intensity"), "0");
+assert.equal(compositionMotion.nodes.has("codex-dream-skin-effects"), false,
+  "A v1 dynamic fallback must not add star particles to a designer composition.");
+assert.equal(
+  compositionMotion.nodes.get("codex-dream-skin-home-header-badge")
+    ?.getAttribute("data-dream-decoration-motion"),
+  "float",
+  "Per-decoration motion must remain active when unsupported global motion is suppressed.",
+);
+assert.equal(compositionMotion.window.__CODEX_DREAM_SKIN_STATE__.cleanup(), true);
+
+vm.runInNewContext(composition.payloadFor({
+  schemaVersion: 1,
+  id: "composition-to-standard",
+  appearance: "dark",
+  art: { safeArea: "center", taskMode: "ambient" },
+}), composition.context);
+assert.equal(composition.attributes.has("data-dream-composition"), false);
+assert.equal(composition.attributes.has("data-dream-composition-layout"), false);
+assert.equal(composition.rootStyle.values.has("--ds-composition-hero-height"), false);
+assert.equal(composition.rootStyle.values.has("--dream-skin-suggestion-cards-art"), false);
+assert.equal(composition.rootStyle.values.has("--dream-skin-composer-art"), false);
+assert.equal(composition.rootStyle.values.has("--dream-skin-sidebar-art"), false);
+assert.equal(composition.nodes.has("codex-dream-skin-home-header-badge"), false);
+assert.equal(composition.nodes.has("codex-dream-skin-composer-corner-decal"), false);
+assert.equal(composition.documentListeners.get("visibilitychange")?.size, 0);
+assert.deepEqual(composition.revokedUrls.sort(), [
+  "blob:fixture-10", "blob:fixture-11", "blob:fixture-2", "blob:fixture-3", "blob:fixture-4",
+  "blob:fixture-5", "blob:fixture-6", "blob:fixture-7", "blob:fixture-8", "blob:fixture-9",
+  "blob:fixture-12", "blob:fixture-13", "blob:fixture-14", "blob:fixture-15",
+  "blob:fixture-16", "blob:fixture-17",
+].sort(), "Hot reapply must release every designer-only object URL.");
+assert.equal(composition.window.__CODEX_DREAM_SKIN_STATE__.cleanup(), true);
+assert.ok(composition.revokedUrls.includes("blob:fixture-1"),
+  "The reused fallback object URL must remain live until the replacement theme is cleaned up.");
 
 const layeredTheme = {
   id: "layered-contract",

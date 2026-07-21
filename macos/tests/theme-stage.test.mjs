@@ -3,6 +3,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawn } from "node:child_process";
+import { createHash } from "node:crypto";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const macosRoot = path.resolve(here, "..");
@@ -39,10 +40,10 @@ try {
   );
 
   const imageName = await runStage(source, stage);
-  assert.equal(imageName, "background-a.png");
+  assert.match(imageName, /^art-[0-9a-f]{64}\.png$/);
   const stagedConfig = JSON.parse(await fs.readFile(path.join(stage, "theme.json"), "utf8"));
-  assert.equal(stagedConfig.image, "background-a.png");
-  const stagedBeforeMutation = await fs.readFile(path.join(stage, "background-a.png"));
+  assert.equal(stagedConfig.image, imageName);
+  const stagedBeforeMutation = await fs.readFile(path.join(stage, imageName));
 
   // A source edit after staging must not change the pair that is about to be
   // published. This is the regression for switch-theme's old copy-after-
@@ -53,7 +54,7 @@ try {
     `${JSON.stringify({ schemaVersion: 1, id: "preset-race", name: "B", image: "background-b.png" })}\n`,
   );
   await fs.writeFile(path.join(source, "background-a.png"), Buffer.from("changed-after-stage"));
-  assert.deepEqual(await fs.readFile(path.join(stage, "background-a.png")), stagedBeforeMutation);
+  assert.deepEqual(await fs.readFile(path.join(stage, imageName)), stagedBeforeMutation);
   assert.equal(JSON.parse(await fs.readFile(path.join(stage, "theme.json"), "utf8")).name, "A");
 
   const layered = path.join(tempRoot, "themes", "preset-layered");
@@ -74,7 +75,8 @@ try {
       taskBackground: { image: "task-background.png", focusX: 0.3, focusY: 0.7, zoom: 3 },
     },
   })}\n`);
-  assert.equal(await runStage(layered, layeredStage), "home-background.png");
+  const layeredImageName = await runStage(layered, layeredStage);
+  assert.match(layeredImageName, /^art-[0-9a-f]{64}\.png$/);
   const stagedLayeredConfig = JSON.parse(
     await fs.readFile(path.join(layeredStage, "theme.json"), "utf8"),
   );
@@ -83,8 +85,14 @@ try {
     { homeHero: 1, homeBackground: 1.75, taskBackground: 3 },
     "Staging must preserve each artwork's independent zoom.",
   );
+  assert.equal(stagedLayeredConfig.image, layeredImageName);
+  assert.deepEqual(
+    new Set(Object.values(stagedLayeredConfig.artworks).map((artwork) => artwork.image)),
+    new Set([layeredImageName]),
+    "Identical layered artwork bytes should share one content-addressed file.",
+  );
   const stagedLayered = new Map();
-  for (const name of ["home-hero.png", "home-background.png", "task-background.png"]) {
+  for (const name of new Set(Object.values(stagedLayeredConfig.artworks).map((artwork) => artwork.image))) {
     stagedLayered.set(name, await fs.readFile(path.join(layeredStage, name)));
   }
   await fs.writeFile(path.join(layered, "task-background.png"), Buffer.from("changed-after-stage"));
@@ -92,6 +100,102 @@ try {
     assert.deepEqual(await fs.readFile(path.join(layeredStage, name)), bytes,
       `Staged layered artwork changed after source mutation: ${name}`);
   }
+
+  const v2Source = path.join(tempRoot, "themes", "custom-designer-stage");
+  const v2Stage = path.join(tempRoot, "designer-stage");
+  await fs.mkdir(v2Source);
+  await fs.mkdir(v2Stage);
+  const v2Digest = createHash("sha256").update(await fs.readFile(fixtureAsset)).digest("hex");
+  const v2RuntimeName = `art-${v2Digest}.png`;
+  const v2LayerName = v2RuntimeName;
+  const v2TaskSourceBytes = Buffer.concat([
+    await fs.readFile(fixtureAsset),
+    Buffer.alloc(34 * 1024 * 1024 - (await fs.stat(fixtureAsset)).size, 5),
+  ]);
+  const v2TaskSourceDigest = createHash("sha256").update(v2TaskSourceBytes).digest("hex");
+  const v2TaskSourceName = `art-${v2TaskSourceDigest}.png`;
+  await fs.copyFile(fixtureAsset, path.join(v2Source, v2RuntimeName));
+  await fs.copyFile(fixtureAsset, path.join(v2Source, v2LayerName));
+  await fs.writeFile(path.join(v2Source, v2TaskSourceName), v2TaskSourceBytes);
+  const v2Artwork = { image: v2RuntimeName, focusX: 0.5, focusY: 0.5, zoom: 1 };
+  const v2Variant = {
+    artworks: {
+      homeHero: v2Artwork,
+      homeBackground: v2Artwork,
+      suggestionCards: v2Artwork,
+      composer: v2Artwork,
+      sidebar: v2Artwork,
+    },
+    decorations: { homeHeaderBadge: { image: v2RuntimeName, motion: "float" } },
+  };
+  const v2Geometry = { x: 0.1, y: 0.1, width: 0.5, height: 0.5 };
+  await fs.writeFile(path.join(v2Source, "theme.json"), `${JSON.stringify({
+    schemaVersion: 2,
+    kind: "composition",
+    id: "custom-designer-stage",
+    name: "Designer stage",
+    image: v2RuntimeName,
+    artworks: {
+      homeHero: v2Artwork,
+      homeBackground: v2Artwork,
+      taskBackground: v2Artwork,
+    },
+    taskBackground: {
+      image: v2TaskSourceName,
+      focusX: 0.25,
+      focusY: 0.75,
+      zoom: 1.5,
+    },
+    variants: { wide: v2Variant, compact: v2Variant },
+    components: {
+      layout: {
+        heroHeight: 380,
+        contentWidth: 1080,
+        outerMargin: 32,
+        cardGap: 16,
+        cardOverlap: 24,
+      },
+      homeHero: {},
+      suggestionCards: {},
+      composer: {},
+      sidebar: {},
+    },
+    composition: {
+      template: "blank",
+      layers: [{
+        id: "image-layer",
+        type: "image",
+        region: "homeHero",
+        asset: v2LayerName,
+        background: true,
+        wide: v2Geometry,
+        compact: v2Geometry,
+      }],
+    },
+  })}\n`);
+  const stagedV2Image = await runStage(v2Source, v2Stage);
+  assert.match(stagedV2Image, /^art-[0-9a-f]{64}\.png$/);
+  const stagedV2 = JSON.parse(await fs.readFile(path.join(v2Stage, "theme.json"), "utf8"));
+  assert.equal(stagedV2.schemaVersion, 2);
+  assert.equal(stagedV2.kind, "composition");
+  assert.equal(stagedV2.variants.wide.artworks.homeHero.image, stagedV2Image);
+  assert.equal(stagedV2.variants.wide.artworks.suggestionCards.image, stagedV2Image);
+  assert.equal(stagedV2.variants.compact.artworks.composer.image, stagedV2Image);
+  assert.equal(stagedV2.variants.compact.artworks.sidebar.image, stagedV2Image);
+  assert.equal(stagedV2.variants.compact.decorations.homeHeaderBadge.image, stagedV2Image);
+  assert.equal(stagedV2.composition.layers[0].asset, stagedV2Image);
+  assert.equal(stagedV2.composition.layers[0].background, true);
+  assert.equal(stagedV2.taskBackground.image, v2TaskSourceName);
+  assert.ok((await fs.stat(path.join(v2Stage, v2TaskSourceName))).size > 32 * 1024 * 1024);
+  assert.deepEqual(
+    (await fs.readdir(v2Stage)).sort(),
+    [stagedV2Image, v2TaskSourceName, "theme.json"].sort(),
+    "v2 staging must copy editable task sources without charging them to the runtime limit",
+  );
+  await fs.writeFile(path.join(v2Source, v2RuntimeName), Buffer.from("tampered-v2-asset"));
+  const tamperedV2Stage = path.join(tempRoot, "designer-tampered-stage");
+  await fs.mkdir(tamperedV2Stage);
+  await assert.rejects(runStage(v2Source, tamperedV2Stage), /content hash does not match/);
 
   const outside = path.join(tempRoot, "outside.png");
   await fs.copyFile(fixtureAsset, outside);
@@ -120,8 +224,8 @@ try {
   const aggregateStage = path.join(tempRoot, "aggregate-stage");
   await fs.mkdir(aggregate);
   await fs.mkdir(aggregateStage);
-  for (const name of ["home-hero.png", "home-background.png", "task-background.png"]) {
-    await fs.writeFile(path.join(aggregate, name), Buffer.alloc(11 * 1024 * 1024, 1));
+  for (const [index, name] of ["home-hero.png", "home-background.png", "task-background.png"].entries()) {
+    await fs.writeFile(path.join(aggregate, name), Buffer.alloc(11 * 1024 * 1024, index + 1));
   }
   await fs.writeFile(path.join(aggregate, "theme.json"), `${JSON.stringify({
     schemaVersion: 1,

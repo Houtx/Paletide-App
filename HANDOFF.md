@@ -1,12 +1,12 @@
 # Paletide AI Handoff
 
-> 最后核对：2026-07-20。先读根目录 `AGENTS.md`，再读本文件。这里是项目地图和当时的工作区快照，不是替代代码的永久事实；开始工作前仍要运行 `git status` 并核对相关源码。
+> 最后核对：2026-07-21。先读根目录 `AGENTS.md`，再读本文件。这里是项目地图和当时的工作区快照，不是替代代码的永久事实；开始工作前仍要运行 `git status` 并核对相关源码。
 
 ## 1. 三十秒认识项目
 
 Paletide 是官方 Codex / ChatGPT Desktop 的第三方本地主题工具。它启动官方桌面应用的 loopback CDP，在渲染器中注入 CSS、主题数据和少量路由标记；真实侧栏、输入框、建议卡、任务页和交互仍由官方应用提供。
 
-- macOS 是主产品：SwiftUI 原生应用、六套三图主题、本地图片分析、实时裁切/缩放预览、安装、诊断、暂停和恢复。
+- macOS 是主产品：SwiftUI 原生应用、六套三图主题、标准主题工作室、设计师模式、本地图片分析、实时预览、安装、诊断、暂停和恢复。
 - 当前只支持 macOS。`windows/` 保留的是后续开发代码，不属于当前产品发布范围，也没有 macOS 三图编辑器和授权门禁。
 - 不修改官方 `.app`、WindowsApps、`app.asar` 或代码签名，也不读取或改写 API Key、Base URL、`auth.json`。
 - CDP 只能绑定回环地址。它不能防止同一用户下的其他本机进程访问，所以不用主题时应执行 Restore。
@@ -26,9 +26,10 @@ Paletide.app / Windows scripts
 ### 主分支目标状态
 
 - 分支：`main`，跟踪 `origin/main`。
-- macOS 工作树源码版本是 `1.8.0`；Windows 暂不发布、不随本版本更新。
+- macOS 工作树源码版本是 `2.0.0`；Windows 暂不发布、不随本版本更新。
+- `1.9.0` 主题工作室和 `2.0.0` 设计师模式目前都位于本地 dirty worktree，尚未提交、推送或发布。公共 Latest 仍为 `v1.8.0`，不要把源码版本提升误认为生产 DMG 已更新。
 - `1.8.0` 更新检查功能已通过提交 `842a81b` 进入 `main`；接手时仍要用 `git status` 和 `git log` 复核是否有后续变化。
-- `1.7.1` 已包含授权激活、签名租约、15 分钟续租、48 小时断网宽限、运行时门禁和 CI 平台独立版本校验；`1.8.0` 在此基础上增加应用更新提醒。
+- `1.7.1` 已包含授权激活、签名租约、15 分钟续租、48 小时断网宽限和运行时门禁；`1.8.0` 增加应用更新提醒；本地 `1.9.0` 增加可持续编辑的标准主题工作室；本地 `2.0.0` 再增加独立设计师模式。
 - 仓库不是 shallow clone。开始工作时用 `git log`、`git tag` 和远端 Release 复核当前状态，不要仅依赖本快照。
 
 ### macOS 1.8.0 变化
@@ -41,12 +42,43 @@ Paletide.app / Windows scripts
 - 下载按钮始终打开固定地址 `https://github.com/Houtx/Paletide-App-Public-Release/releases/latest/download/paletide-macos.dmg`，不采用 API 返回的任意下载 URL，不自动下载、执行或替换 App。
 - `UpdateController.swift` 负责有大小上限、禁重定向的 GitHub 请求和版本比较；`AppModel` 只编排状态，`Views.swift` 展示更新入口。
 
+### macOS 1.9.0 工作树变化
+
+- “导入图片”升级为标准主题工作室：自定义主题可编辑/复制，内置主题只能创建 `custom-*` 副本；支持“常用 / 精细参数”、首页/任务页和浅色/深色预览。
+- 三图可分别调整焦点、缩放和画面效果；配色支持本地自动取色、色板、自定义颜色、WCAG 对比度警告与一键修复。
+- 可选 `effects` 契约提供画面、材质、光效和动效。旧主题缺少 `effects` 时不增加新属性、变量或节点，保持既有视觉。
+- 持续动效只在首页运行，最多 8 个仅使用 `transform`/`opacity` 的装饰点；任务页、Resize、页面隐藏和 Reduce Motion 均会停用持续效果。
+- `theme-schema.mjs` 统一校验主题；`theme-transaction.mjs` 负责 create/update/duplicate、显式继承/清除语义、内容哈希图片、可回收 owner 锁和原子提交。
+- “仅保存”使用 App 内置引擎，不要求安装/更新运行组件，也不修改活动主题；保存成功但应用失败时会保留主题并引导从主题库重试。
+
+### macOS 2.0.0 设计师模式工作树变化
+
+- 标准主题继续使用 `schemaVersion: 1` 且行为不变；设计师主题使用 `schemaVersion: 2`、`kind: "composition"`，旧编辑器/旧引擎必须明确拒绝，不能静默降级后丢失图层。
+- 新建入口提供人物海报、霓虹舞台、纸艺手账和空白画布。三栏编辑器支持图片、装饰文字和矩形/椭圆/线条图层，以及选择、拖动、缩放、旋转、裁切、排序、复制、隐藏、锁定、吸附、撤销和重做。
+- 编辑器分为首页和任务页，并通过 App 级单实例 `Window` 独立于主窗口呈现；默认 `1240 × 760`、最小 `940 × 620`，可拖动边缘自由调整尺寸。首页背景、主视觉、建议卡、输入区和侧栏分别支持独立背景；任务页单独编辑背景、焦点、缩放和画面效果。首页图片贴图支持滚轮缩放，连续滚动合并为一次撤销记录。
+- 每个图层分别保存 `wide` 与 `compact` 几何；运行时以 `900px` 为切换断点。宽屏构图会生成紧凑初始值，用户可以在紧凑画布上单独移动、缩放或隐藏装饰。
+- Core Graphics 构图器同时供最终效果预览与保存使用，输出宽屏/紧凑首页背景和 hero、静态任务背景，以及透明 `homeHeaderBadge` / `composerCornerDecal` 装饰。根级 `taskBackground` 保留可编辑源图，`artworks.taskBackground` 只保存中性参数的烘焙运行图，避免编辑时重复裁切和调色；背景输出 JPEG，透明装饰输出 PNG。
+- `components` 只开放 hero 高度、内容宽度、外边距、卡片间距/重叠量，以及首页主视觉、建议卡、输入区和侧栏的受限材质/光效参数；不接受 CSS、选择器或脚本。
+- 运行时只在首页创建两个高层装饰锚点，节点统一 `pointer-events: none`、`aria-hidden`。找不到原生锚点时隐藏对应装饰并标记兼容性降级，不猜测深层 DOM，也不替换文案或截获点击。
+- 装饰动效仅允许 `off | float | pulse`，只动画 `transform` 与 `opacity`；任务页、Resize、后台页面、Reduce Motion、Pause、Restore、热重注入和异常清理都会暂停或移除。
+- 每个设计师主题最多 20 个图层、12 个唯一图层图片素材。所有持久化图片引用必须是主题目录内的 `art-<sha256>.<ext>`；图层图片与根级任务背景源图单文件最多 50 MB且不计入运行总额，运行输出单文件最多 16 MB、去重后总计最多 32 MB，并继续限制单边 16384px、总像素 50MP。
+- 第一版只保存到本机，不提供主题包导入、导出、分享、自动抠图、自定义字体、SVG/GIF/视频、远程 URL 或任意 CSS/HTML/JavaScript。
+- 保存或应用失败时由当前编辑窗口立即展示错误；若保存成功而应用失败，会保留同一窗口、草稿与撤销栈，并切换为已保存主题的 edit origin，避免重试时创建重复主题。保存期间关闭按钮不可用，编辑器打开期间主窗口的主题操作也会停用。
+- 所有标准/设计师选图入口在改写草稿前调用共享 `ThemeImageValidator`；保存前还会在后台去重复检继承图片、容器背景和隐藏图层。错误必须包含用途和文件名，PNG/JPEG/WebP 以真实文件内容识别并以规范哈希后缀持久化，HEIC/TIFF 按内容进入受控转换，不得再因误导后缀延迟到保存阶段失败。
+
 公共 DMG 仓库是 `Houtx/Paletide-App-Public-Release`。2026-07-20 发布的 Latest 为 `v1.8.0`，包含 `paletide-macos.dmg` 和 `SHA256SUMS.txt`；DMG SHA-256 为 `9c1dc2db017fce4f45a494443c2986b94951c585c3e393642a7e9f890607d5d4`。官网和 App 都依赖固定 latest-download URL；每次仍要独立验证 Release。
 
-### 2026-07-20 验证快照
+### 2026-07-21 验证快照
 
-- 当前 macOS `1.8.0` 工作树运行 `cd macos && npm test`：完整通过，退出码 0。覆盖更新 API/版本/固定 URL、发布门禁、21 项素材登记、六套预设、授权租约、配置事务、Swift/Node 回归、universal app、签名、ZIP/DMG 和 doctor。
-- 当前机器没有 `powershell` 或 `pwsh`，未运行 Windows PowerShell 测试。
+- `2.0.0` 仍在本地开发中。2026-07-21 将设计师从不可拖拽缩放的 attached sheet 改为单实例独立 Window 后再次运行 `cd macos && npm test`，完整通过且退出码为 0；覆盖窗口架构门禁、v1/v2 schema、staging/事务、构图模型与 renderer、运行时清理、授权、Universal App 打包、ad-hoc 签名和 doctor 检查。
+- 2026-07-21 运行全 App Swift typecheck 通过。定向的 theme schema/stage/transaction、composition model/renderer/theme-library 测试也分别通过；最终效果预览的取消检查已下沉到每层、图片解码、图像处理与编码边界。
+- 2026-07-21 修复了“JPEG 内容使用 `.png` 文件名时只在保存阶段失败”的问题。真实测试文件 3840×2400、2358272 bytes，属于合法 JPEG；新的 Swift 选图校验、Node 内容识别、v1/v2 事务和构图渲染回归均已通过。同日重跑 `cd macos && npm test` 完整通过，包含 Universal App 打包、ad-hoc 签名和 doctor 检查。
+- `EngineController.needsInstallOrUpdate` 除版本号外还会比对必需组件内容。这用于识别开发期间“App 与已安装引擎都显示 2.0.0，但引擎脚本已落后”的状态；组件更新仍必须在 Codex 已退出时由用户明确执行，不得部分覆盖正在运行的引擎。
+- 编辑画布与最终效果共享固定构图画布到动态组件区域的 `cover` / `contain` 投影；坐标、拖动、缩放、图片裁切、最小字号和形状描边现在都以同一固定画布为基准。编辑态不再因选中而改变图层顺序，背景层顺序、装饰透明度也与最终构图一致。建议卡按真实运行时在每张卡中重复构图，两个透明装饰使用 `contain`。宽屏、紧凑、全部区域、模板安全区、缩略尺度与像素裁切回归均通过。
+- 图片校验修复后已重新构建并原子替换 `/Applications/Paletide.app`，确认版本 `2.0.0`、`x86_64 + arm64` 和有效 ad-hoc 签名；当前磁盘上二进制 SHA-256 为 `94c43633601432f53fe6b5bbadf597aa82efc37af7d8d2f5a5f7296ecdd41ab2`，内置 `theme-transaction.mjs` 为 `f6c9d17f26fef5a4a70b28eb6ce2bcf95f608c41b72f3292c569d32feaae8594`。本轮未执行 `build-release.sh` 发行 ZIP/DMG 构建，也未推送或发布。
+- 为保留用户当前可能未保存的设计师草稿，替换 App 时没有强制退出已运行的 Paletide 进程；当前窗口仍是替换前进程，必须在完成/取消草稿后退出并重新打开 App 才会运行新二进制。已安装引擎的 `theme-transaction.mjs` 仍是旧哈希 `7fcb652d04f50fd651b4373fbe33f1fdcbe35ad9282d0d2bc6d62949e405c87c`；因 Codex 正在运行，安全安装器按设计拒绝覆盖该引擎。新 App 重启后会通过内容比对标记“更新组件”。
+- TODO（主线程）：先完成或取消当前设计师草稿，退出并重新打开 Paletide；然后退出 Codex，在 Paletide 中点击“更新组件”，再使用实际为 JPEG 的 `【哲风壁纸】云朵-动漫-卡通.png` 复验保存与应用。之后继续复核设计师独立窗口缩放、宽屏/紧凑画布和真实 Codex 首页/任务页 live signoff；涉及 Codex 重启的操作仍需用户明确确认。
+- Windows 不属于本次 `2.0.0` 范围，不要为了补齐该快照修改 Windows 版本、运行时或发布流程。
 - 不要并发运行两套 macOS 测试或 DMG 构建。它们共享 `/tmp/com.feiaway.paletide-dmg-layout.lock`；并发时其中一套会以“could not acquire the test layout lock”退出。
 - 原 `main` 最近两次 CI 都因错误地强制 Windows 版本等于 `macos/VERSION` 而失败。`1.7.1` 将版本门禁收敛到当前受支持的 macOS 产品；Windows 后续开发时再建立独立版本门禁。
 - 自动测试通过不等于发布验收完成。真实 Codex 首页/任务页、reload、暂停、恢复、重装、干净用户升级和截图仍需人工验证。
@@ -81,6 +113,8 @@ Paletide.app / Windows scripts
 | `Models.swift` | 主题 schema、三图角色、运行状态和组件状态。 |
 | `ThemePreviewAnalysis.swift` | 本地亮度、焦点和安全区分析。 |
 | `ThemeCropMath.swift` | 非破坏性 `cover` 裁切、焦点和缩放换算。 |
+| `ThemeDesignerViews.swift` | 设计师模板选择、三栏图层编辑器、画布手势和属性面板。 |
+| `ThemeCompositionRenderer.swift` | Core Graphics 宽屏/紧凑构图、透明装饰输出和共享最终预览。 |
 | `LicenseController.swift` | macOS 授权客户端；在线请求、Keychain、租约验证与状态。 |
 | `UpdateController.swift` | 公共 GitHub Release 检查、语义版本比较、响应边界与固定 DMG 下载通道。 |
 
@@ -105,17 +139,19 @@ AppModel.installComponents()
 
 组件安装/修复/更新与主题应用是两个显式步骤。浏览或应用主题不得暗中安装组件或重启 Codex；这条边界由 `component-setup-gate.test.swift` 和静态断言保护。
 
-### 主题应用和导入
+### 主题应用和主题工作室
 
-主题契约保持 `schemaVersion: 1`。根 `image` 是旧组件和 Windows 的回退字段；macOS 可选扩展 `artworks.homeHero`、`homeBackground`、`taskBackground`，每张图可保存独立 `focusX`、`focusY` 和 `zoom`。完整字段见 `docs/platforms.md`。
+标准主题继续使用 `schemaVersion: 1`。根 `image` 是旧组件和 Windows 的回退字段；macOS 可选扩展 `artworks.homeHero`、`homeBackground`、`taskBackground`、`colors` 和 `effects`。设计师主题单独使用 `schemaVersion: 2` 与 `kind: "composition"`，并增加 `variants`、`components`、完整源 `composition` 和根级任务背景源 `taskBackground`；两种契约的完整字段见 `docs/platforms.md`。
 
 ```text
-applyTheme / importTheme
+applyTheme / saveThemeEditor / saveCompositionTheme
   -> 深度状态检查和必要的重启确认
   -> switch-theme-macos.sh 或 load-image-theme-macos.sh
+  -> v2 先由 ThemeCompositionRenderer 生成宽屏/紧凑运行素材
+  -> theme-transaction.mjs create/update/duplicate（结构化 options JSON）
   -> stage-theme.mjs 稳定读取并限制路径/大小
   -> injector.mjs --check-payload
-  -> 先发布全部图片，最后原子发布 theme.json 作为提交标记
+  -> 内容哈希图片先发布，最后原子发布 theme.json 作为提交标记
   -> 可信 CDP 存在时 hot reapply，否则进入完整启动链路
 ```
 
@@ -123,7 +159,9 @@ applyTheme / importTheme
 - 源图每张最多 50 MB；准备后的 payload 图每张最多 16 MB，去重后三图总计最多 32 MB。
 - 任一边最多 16384px，总像素最多 50MP。
 - 路径必须位于受管主题目录，拒绝 symlink 逃逸、空文件、畸形配置和不支持格式。
-- 导入在临时目录完整生成和验证，失败不能破坏当前主题。
+- 新建、编辑和复制都在临时目录完整生成和验证；owner 锁可从崩溃/取消中恢复，失败不能破坏原主题或当前活动主题。
+- v2 保存完整源图层及根级任务背景源图，但 runtime 只消费受控构图输出；`artworks.taskBackground` 必须使用中性焦点、缩放和效果，injector 不读取根级源图。编辑器和 injector 都不得把 v2 当作 v1 保存；设计师主题需要新版运行组件时，App 应先提示更新组件。
+- v2 的 `kind: "composition"` 必须显式存在；Swift 主题库在把持久化图片名转换为编辑器绝对路径前，会验证所有运行图、装饰图、任务源图和图片图层均为主题目录内的非 symlink 哈希文件，行为与 Node schema/staging 的 containment 边界一致。
 
 ### 启动和注入
 
@@ -165,7 +203,7 @@ start-dream-skin-macos.sh
 
 ## 6. Windows 后续开发目录
 
-`windows/` 当前不属于受支持产品，也不参与 macOS `1.8.0` 发布。目录中保留了依赖 Store 版 `OpenAI.Codex`、Windows PowerShell 5.1+ 和 Node.js 22+ 的早期实现，供后续继续开发。
+`windows/` 当前不属于受支持产品，也不参与 macOS `2.0.0` 开发或发布。目录中保留了依赖 Store 版 `OpenAI.Codex`、Windows PowerShell 5.1+ 和 Node.js 22+ 的早期实现，供后续继续开发。
 
 - 通过 Store 包清单的 AppUserModelId 和 `IApplicationActivationManager` 传递 CDP 参数，不直接执行受 WindowsApps ACL 限制的路径。
 - 默认端口 `9335`，冲突时扫描后续空闲端口。
@@ -260,7 +298,7 @@ Git 历史从一次 `1.5.0` 整体导入开始。`macos/CHANGELOG.md` 中 `1.0.0
 ## 12. 接手任务时的建议顺序
 
 1. 读 `AGENTS.md`，运行 `git status --short --branch`，先理解并保护现有 dirty worktree。
-2. 默认任务范围是当前 macOS `1.8.0`；只有用户明确恢复 Windows 开发时才进入 `windows/`。
+2. 默认任务范围是当前 macOS `2.0.0` dirty worktree；只有用户明确恢复 Windows 开发时才进入 `windows/`。
 3. 从 SwiftUI -> `EngineController` -> shell -> injector -> renderer 的调用链定位，不要只改用户界面或只改 payload 一端。
 4. 先补与风险相称的自动测试，再跑对应平台全量测试；CSS/注入和进程生命周期变化还必须实机验证。
 5. 发布前处理版本/CI 策略、更新 changelog 和用户文档、核对素材清单，并完成签名、公证及 live signoff。

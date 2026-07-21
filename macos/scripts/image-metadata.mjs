@@ -69,7 +69,8 @@ function webpDimensions(bytes) {
   if (bytes.length < 20 || ascii(bytes, 0, 4) !== "RIFF" || ascii(bytes, 8, 4) !== "WEBP") {
     return null;
   }
-  const riffEnd = Math.min(bytes.length, uint32le(bytes, 4) + 8);
+  const riffEnd = uint32le(bytes, 4) + 8;
+  if (!Number.isSafeInteger(riffEnd) || riffEnd < 20 || riffEnd > bytes.length) return null;
   let offset = 12;
   while (offset + 8 <= riffEnd) {
     const type = ascii(bytes, offset, 4);
@@ -119,13 +120,108 @@ export function classifyImageDimensions({ width, height }) {
   };
 }
 
-export function readImageMetadata(value, extension = "") {
+function detectedImageFormat(bytes) {
+  if (
+    bytes.length >= 8
+    && bytes[0] === 0x89
+    && ascii(bytes, 1, 3) === "PNG"
+  ) {
+    return {
+      name: "png",
+      extension: ".png",
+      mimeType: "image/png",
+      dimensions: pngDimensions(bytes),
+    };
+  }
+  if (bytes.length >= 2 && bytes[0] === 0xff && bytes[1] === 0xd8) {
+    return {
+      name: "jpeg",
+      extension: ".jpg",
+      mimeType: "image/jpeg",
+      dimensions: jpegDimensions(bytes),
+    };
+  }
+  if (
+    bytes.length >= 12
+    && ascii(bytes, 0, 4) === "RIFF"
+    && ascii(bytes, 8, 4) === "WEBP"
+  ) {
+    return {
+      name: "webp",
+      extension: ".webp",
+      mimeType: "image/webp",
+      dimensions: webpDimensions(bytes),
+    };
+  }
+  if (
+    bytes.length >= 4
+    && ((bytes[0] === 0x49 && bytes[1] === 0x49 && bytes[2] === 0x2a && bytes[3] === 0)
+      || (bytes[0] === 0x4d && bytes[1] === 0x4d && bytes[2] === 0 && bytes[3] === 0x2a))
+  ) {
+    return {
+      name: "tiff",
+      extension: ".tiff",
+      mimeType: "image/tiff",
+      dimensions: null,
+      requiresConversion: true,
+    };
+  }
+  if (bytes.length >= 12 && ascii(bytes, 4, 4) === "ftyp") {
+    const heifBrands = new Set(["heic", "heix", "hevc", "hevx", "heim", "heis", "hevm", "hevs"]);
+    const boxSize = uint32be(bytes, 0);
+    const brandEnd = Math.min(bytes.length, boxSize >= 12 ? boxSize : bytes.length, 128);
+    for (let offset = 8; offset + 4 <= brandEnd; offset += 4) {
+      if (!heifBrands.has(ascii(bytes, offset, 4))) continue;
+      return {
+        name: "heic",
+        extension: ".heic",
+        mimeType: "image/heic",
+        dimensions: null,
+        requiresConversion: true,
+      };
+    }
+  }
+  return null;
+}
+
+export function sniffImageFormat(value) {
   const bytes = value instanceof Uint8Array ? value : new Uint8Array(value);
-  const normalized = extension.toLowerCase();
-  let dimensions = null;
-  if (normalized === ".png" || bytes[0] === 0x89) dimensions = pngDimensions(bytes);
-  else if (normalized === ".jpg" || normalized === ".jpeg" ||
-    (bytes[0] === 0xff && bytes[1] === 0xd8)) dimensions = jpegDimensions(bytes);
-  else if (normalized === ".webp" || ascii(bytes, 8, 4) === "WEBP") dimensions = webpDimensions(bytes);
-  return dimensions ? classifyImageDimensions(dimensions) : null;
+  const detected = detectedImageFormat(bytes);
+  if (!detected) return null;
+  return {
+    format: detected.name,
+    extension: detected.extension,
+    mimeType: detected.mimeType,
+    requiresConversion: detected.requiresConversion === true,
+  };
+}
+
+export function inspectImageContent(value) {
+  const bytes = value instanceof Uint8Array ? value : new Uint8Array(value);
+  const format = detectedImageFormat(bytes);
+  if (!format?.dimensions) return null;
+  const metadata = classifyImageDimensions(format.dimensions);
+  if (!metadata) return null;
+  return {
+    format: format.name,
+    extension: format.extension,
+    mimeType: format.mimeType,
+    ...metadata,
+  };
+}
+
+export function readImageMetadata(value, extension = "") {
+  // The extension remains in the signature for existing callers, but content
+  // bytes are authoritative so mislabeled images cannot select the wrong parser.
+  void extension;
+  const inspected = inspectImageContent(value);
+  if (!inspected) return null;
+  return {
+    width: inspected.width,
+    height: inspected.height,
+    ratio: inspected.ratio,
+    wide: inspected.wide,
+    aspect: inspected.aspect,
+    taskMode: inspected.taskMode,
+  };
 }

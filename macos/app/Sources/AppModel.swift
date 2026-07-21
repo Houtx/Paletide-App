@@ -1,10 +1,11 @@
 import AppKit
 import Foundation
-import ImageIO
 import UniformTypeIdentifiers
 
 @MainActor
 final class AppModel: ObservableObject {
+  static let officialWebsiteURL = URL(string: "https://paletide.haoyunqiankun.com/")!
+
   @Published var selectedSection: AppSection = .themes
   @Published var themes: [ThemeItem] = []
   @Published var status: EngineStatus = .off
@@ -15,6 +16,8 @@ final class AppModel: ObservableObject {
   @Published var notice: UserNotice?
   @Published var toast: String?
   @Published var pendingImport: ImportSelection?
+  @Published var pendingThemeEditor: ThemeEditorSession?
+  @Published var pendingCompositionEditor: ThemeCompositionEditorSession?
   @Published var diagnosticsText = ""
   @Published var showsDiagnostics = false
   @Published var canCancelOperation = true
@@ -217,11 +220,245 @@ final class AppModel: ObservableObject {
 
   func chooseImage() {
     guard requireLicense() else { return }
-    guard let url = selectThemeImage(title: "选择主题图片") else { return }
-    pendingImport = ImportSelection(imageURL: url)
+    guard let url = selectThemeImage(
+      title: "选择主题图片",
+      purpose: "标准主题初始图片"
+    ) else { return }
+    let suggested = url.deletingPathExtension().lastPathComponent
+      .trimmingCharacters(in: .whitespacesAndNewlines)
+    let draft = ThemeEditorDraft.newTheme(
+      imageURL: url,
+      suggestedName: suggested.isEmpty ? "我的主题" : suggested
+    )
+    pendingThemeEditor = ThemeEditorSession(origin: .create, draft: draft)
   }
 
-  func selectThemeImage(title: String) -> URL? {
+  func createCompositionTheme(template: ThemeCompositionTemplate) {
+    guard requireLicense() else { return }
+    guard let sourceTheme = selectedTheme ?? themes.first else {
+      notice = UserNotice(
+        kind: .error,
+        title: "缺少基础画面",
+        message: "请先导入或选择一套标准主题，作为任务页的安静背景。"
+      )
+      return
+    }
+    let draft = ThemeCompositionDraft.newTheme(
+      template: template,
+      taskBackgroundURL: sourceTheme.artworkURL(for: .taskBackground),
+      suggestedName: template.defaultThemeName
+    )
+    pendingCompositionEditor = ThemeCompositionEditorSession(origin: .create, draft: draft)
+  }
+
+  func createCompositionCopy(_ theme: ThemeItem) {
+    guard requireLicense() else { return }
+    pendingCompositionEditor = ThemeCompositionEditorSession(
+      origin: .duplicate(sourceLibraryID: theme.libraryID),
+      draft: .from(theme: theme, duplicate: true)
+    )
+  }
+
+  func editTheme(_ theme: ThemeItem) {
+    if !requireLicense() { return }
+    if theme.kind == .composition {
+      pendingCompositionEditor = ThemeCompositionEditorSession(
+        origin: .edit(libraryID: theme.libraryID),
+        draft: .from(theme: theme, duplicate: false)
+      )
+      return
+    }
+    if theme.isBuiltIn {
+      duplicateTheme(theme)
+      return
+    }
+    pendingThemeEditor = ThemeEditorSession(
+      origin: .edit(libraryID: theme.libraryID),
+      draft: .from(theme: theme, duplicate: false)
+    )
+  }
+
+  func duplicateTheme(_ theme: ThemeItem) {
+    if !requireLicense() { return }
+    if theme.kind == .composition {
+      createCompositionCopy(theme)
+      return
+    }
+    pendingThemeEditor = ThemeEditorSession(
+      origin: .duplicate(sourceLibraryID: theme.libraryID),
+      draft: .from(theme: theme, duplicate: true)
+    )
+  }
+
+  func cancelThemeEditor() {
+    guard !isBusy else { return }
+    pendingThemeEditor = nil
+  }
+
+  func cancelCompositionEditor() {
+    guard !isBusy else { return }
+    pendingCompositionEditor = nil
+  }
+
+  func saveThemeEditor(
+    draft source: ThemeEditorDraft,
+    origin requestedOrigin: ThemeEditorOrigin,
+    apply: Bool
+  ) async {
+    let origin = pendingThemeEditor?.origin ?? requestedOrigin
+    let draft = source.normalized
+    guard !draft.name.isEmpty else {
+      notice = UserNotice(kind: .error, title: "需要主题名称", message: "请输入一个主题名称。")
+      return
+    }
+    guard await preflightThemeImages(in: draft) else { return }
+    guard requireLicense() else {
+      return
+    }
+    if apply, !requireComponentsReady() { return }
+    let action = apply ? "保存并应用主题" : "保存主题"
+    guard beginOperation(apply ? "正在保存并应用「\(draft.name)」…" : "正在保存「\(draft.name)」…") else {
+      return
+    }
+    defer { endOperation() }
+    let saveBaseline = ThemeSaveBaseline(
+      libraryIDs: Set(themes.map(\.libraryID)),
+      modifiedAtByLibraryID: Dictionary(
+        uniqueKeysWithValues: themes.map { ($0.libraryID, $0.modifiedAt) }
+      )
+    )
+    do {
+      if apply {
+        let currentStatus = await engine.status(deep: true)
+        try requireNotCancelled()
+        try await prepareRestartWhenNeeded(for: currentStatus)
+        try requireNotCancelled()
+      }
+      try await engine.saveTheme(draft: draft, origin: origin, apply: apply)
+      try requireNotCancelled()
+      await refresh()
+      try requireNotCancelled()
+      switch origin {
+      case .edit(let libraryID):
+        selectedThemeID = libraryID
+      case .create, .duplicate:
+        selectedThemeID = themes.first(where: { !saveBaseline.libraryIDs.contains($0.libraryID) })?.libraryID
+          ?? themes.first(where: { $0.name == draft.name })?.libraryID
+          ?? selectedThemeID
+      }
+      pendingThemeEditor = nil
+      showToast(apply ? "「\(draft.name)」已保存并应用" : "「\(draft.name)」已保存；应用后生效")
+    } catch {
+      await refresh()
+      let currentModifiedAt = Dictionary(
+        uniqueKeysWithValues: themes.map { ($0.libraryID, $0.modifiedAt) }
+      )
+      if let savedLibraryID = saveBaseline.savedLibraryID(
+        after: currentModifiedAt,
+        origin: origin
+      ), let savedTheme = themes.first(where: { $0.libraryID == savedLibraryID }) {
+        selectedThemeID = savedTheme.libraryID
+        if apply {
+          pendingThemeEditor = ThemeEditorSession(
+            origin: .edit(libraryID: savedTheme.libraryID),
+            draft: draft,
+            id: pendingThemeEditor?.id ?? UUID()
+          )
+          notice = UserNotice(
+            kind: .information,
+            title: "主题已保存，但应用失败",
+            message: "「\(savedTheme.name)」已保存在主题库中，但还没有应用。编辑窗口会继续保留，请检查后再次点击“保存并应用”。"
+          )
+        } else {
+          pendingThemeEditor = nil
+          showToast("「\(savedTheme.name)」已保存；应用后生效")
+        }
+        return
+      }
+      present(error, operation: action)
+    }
+  }
+
+  func saveCompositionEditor(
+    draft source: ThemeCompositionDraft,
+    origin requestedOrigin: ThemeEditorOrigin,
+    apply: Bool
+  ) async {
+    let origin = pendingCompositionEditor?.origin ?? requestedOrigin
+    let draft = source.normalized
+    guard !draft.name.isEmpty else {
+      notice = UserNotice(kind: .error, title: "需要主题名称", message: "请输入一个主题名称。")
+      return
+    }
+    guard await preflightThemeImages(in: source) else { return }
+    guard requireLicense() else { return }
+    if apply, !requireComponentsReady() { return }
+
+    let action = apply ? "保存并应用设计师主题" : "保存设计师主题"
+    guard beginOperation(
+      apply ? "正在生成并应用「\(draft.name)」…" : "正在生成「\(draft.name)」…"
+    ) else { return }
+    defer { endOperation() }
+
+    let saveBaseline = ThemeSaveBaseline(
+      libraryIDs: Set(themes.map(\.libraryID)),
+      modifiedAtByLibraryID: Dictionary(
+        uniqueKeysWithValues: themes.map { ($0.libraryID, $0.modifiedAt) }
+      )
+    )
+    do {
+      if apply {
+        let currentStatus = await engine.status(deep: true)
+        try requireNotCancelled()
+        try await prepareRestartWhenNeeded(for: currentStatus)
+        try requireNotCancelled()
+      }
+      try await engine.saveCompositionTheme(draft: draft, origin: origin, apply: apply)
+      try requireNotCancelled()
+      await refresh()
+      try requireNotCancelled()
+      switch origin {
+      case .edit(let libraryID):
+        selectedThemeID = libraryID
+      case .create, .duplicate:
+        selectedThemeID = themes.first(where: { !saveBaseline.libraryIDs.contains($0.libraryID) })?.libraryID
+          ?? themes.first(where: { $0.name == draft.name })?.libraryID
+          ?? selectedThemeID
+      }
+      pendingCompositionEditor = nil
+      showToast(apply ? "「\(draft.name)」已保存并应用" : "「\(draft.name)」已保存；应用后生效")
+    } catch {
+      await refresh()
+      let currentModifiedAt = Dictionary(
+        uniqueKeysWithValues: themes.map { ($0.libraryID, $0.modifiedAt) }
+      )
+      if let savedLibraryID = saveBaseline.savedLibraryID(
+        after: currentModifiedAt,
+        origin: origin
+      ), let savedTheme = themes.first(where: { $0.libraryID == savedLibraryID }) {
+        selectedThemeID = savedTheme.libraryID
+        if apply {
+          pendingCompositionEditor = ThemeCompositionEditorSession(
+            origin: .edit(libraryID: savedTheme.libraryID),
+            draft: draft,
+            id: pendingCompositionEditor?.id ?? UUID()
+          )
+          notice = UserNotice(
+            kind: .information,
+            title: "主题已保存，但应用失败",
+            message: "「\(savedTheme.name)」已保存在主题库中，但还没有应用。编辑窗口会继续保留，请检查后再次点击“保存并应用”。"
+          )
+        } else {
+          pendingCompositionEditor = nil
+          showToast("「\(savedTheme.name)」已保存；应用后生效")
+        }
+        return
+      }
+      present(error, operation: action)
+    }
+  }
+
+  func selectThemeImage(title: String, purpose: String) -> URL? {
     let panel = NSOpenPanel()
     panel.title = title
     panel.prompt = "选择"
@@ -232,26 +469,10 @@ final class AppModel: ObservableObject {
     panel.allowedContentTypes = types
     guard panel.runModal() == .OK, let url = panel.url else { return nil }
 
-    let size = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
-    guard size > 0 else {
-      notice = UserNotice(kind: .error, title: "无法读取图片", message: "请选择一张有效的图片。")
-      return nil
-    }
-    guard size <= 50 * 1024 * 1024 else {
-      notice = UserNotice(kind: .error, title: "图片过大", message: "请选择不超过 50 MB 的图片。")
-      return nil
-    }
-    guard let dimensions = imageDimensions(at: url) else {
-      notice = UserNotice(kind: .error, title: "无法读取图片", message: "请改用普通的 PNG、JPEG、HEIC 或 TIFF 图片。")
-      return nil
-    }
-    let pixels = Int64(dimensions.width) * Int64(dimensions.height)
-    guard dimensions.width <= 16_384, dimensions.height <= 16_384, pixels <= 50_000_000 else {
-      notice = UserNotice(
-        kind: .error,
-        title: "图片尺寸过大",
-        message: "请选择单边不超过 16384 像素、总像素不超过 5000 万的图片。"
-      )
+    do {
+      _ = try ThemeImageValidator.validate(url, purpose: purpose)
+    } catch {
+      presentImageValidationError(error, title: "无法使用所选图片")
       return nil
     }
     return url
@@ -263,6 +484,7 @@ final class AppModel: ObservableObject {
       notice = UserNotice(kind: .error, title: "需要主题名称", message: "请输入一个主题名称。")
       return
     }
+    guard await preflightThemeImages(in: options) else { return }
     guard requireLicense() else { return }
     guard requireComponentsReady() else { return }
     guard beginOperation("正在生成主题…") else { return }
@@ -385,6 +607,17 @@ final class AppModel: ObservableObject {
       notice = UserNotice(
         kind: .error,
         title: "无法打开下载链接",
+        message: "请检查默认浏览器设置后重试。"
+      )
+      return
+    }
+  }
+
+  func openOfficialWebsite() {
+    guard NSWorkspace.shared.open(Self.officialWebsiteURL) else {
+      notice = UserNotice(
+        kind: .error,
+        title: "无法打开官网",
         message: "请检查默认浏览器设置后重试。"
       )
       return
@@ -652,16 +885,75 @@ final class AppModel: ObservableObject {
     return false
   }
 
-  private func imageDimensions(at url: URL) -> (width: Int, height: Int)? {
-    guard let source = CGImageSourceCreateWithURL(url as CFURL, [
-      kCGImageSourceShouldCache: false,
-    ] as CFDictionary), CGImageSourceGetCount(source) > 0,
-      let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
-      let width = (properties[kCGImagePropertyPixelWidth] as? NSNumber)?.intValue,
-      let height = (properties[kCGImagePropertyPixelHeight] as? NSNumber)?.intValue,
-      width > 0, height > 0
-    else { return nil }
-    return (width, height)
+  private func preflightThemeImages(in draft: ThemeEditorDraft) async -> Bool {
+    await preflightThemeImages(
+      ThemeArtworkRole.allCases.map { role in
+        let artwork = draft.artworks.artwork(for: role)
+        return (artwork.imageURL, "标准主题「\(role.title)」")
+      }
+    )
+  }
+
+  private func preflightThemeImages(in options: ThemeImportOptions) async -> Bool {
+    await preflightThemeImages(
+      ThemeArtworkRole.allCases.map { role in
+        let artwork = options.artworks.artwork(for: role)
+        return (artwork.imageURL, "标准主题「\(role.title)」")
+      }
+    )
+  }
+
+  private func preflightThemeImages(in draft: ThemeCompositionDraft) async -> Bool {
+    var images: [(URL, String)] = [
+      (draft.taskBackground.imageURL, "设计师模式「任务页背景」"),
+    ]
+    for (index, layer) in draft.composition.layers.enumerated() where layer.type == .image {
+      let visibility = layer.visible ? "" : "（已隐藏）"
+      let layerName = layer.isBackground && layer.region == .homeBackground
+        ? layer.region.title
+        : layer.displayName
+      let purpose = "设计师模式第 \(index + 1) 个图层「\(layerName)」\(visibility)"
+      guard let asset = layer.asset, asset.hasPrefix("/") else {
+        notice = UserNotice(
+          kind: .error,
+          title: "主题图片不可用",
+          message: "\(purpose)没有有效的本机图片路径。请重新选择该图层的图片。"
+        )
+        return false
+      }
+      images.append((URL(fileURLWithPath: asset), purpose))
+    }
+    return await preflightThemeImages(images)
+  }
+
+  private func preflightThemeImages(_ images: [(URL, String)]) async -> Bool {
+    var seenPaths = Set<String>()
+    let uniqueImages = images.filter { url, _ in
+      seenPaths.insert(url.standardizedFileURL.path).inserted
+    }
+    guard beginOperation("正在检查主题图片…", cancellable: false) else { return false }
+    defer { endOperation() }
+
+    let failure = await Task.detached(priority: .userInitiated) { () -> String? in
+      for (url, purpose) in uniqueImages {
+        do {
+          _ = try ThemeImageValidator.validate(url, purpose: purpose)
+        } catch {
+          return (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+        }
+      }
+      return nil
+    }.value
+    if let failure {
+      notice = UserNotice(kind: .error, title: "主题图片不可用", message: failure)
+      return false
+    }
+    return true
+  }
+
+  private func presentImageValidationError(_ error: Error, title: String) {
+    let detail = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+    notice = UserNotice(kind: .error, title: title, message: detail)
   }
 
   private func closeCodexForInstallationIfNeeded() async throws {
@@ -756,7 +1048,39 @@ final class AppModel: ObservableObject {
       return
     }
     let raw = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
-    notice = UserNotice(kind: .error, title: "\(operation)失败", message: friendlyMessage(for: raw))
+    let message: String
+    if error is ThemeImageValidationError {
+      message = raw
+    } else if error is EngineCommandError, let detail = detailedImageFailure(in: raw) {
+      message = detail
+    } else {
+      message = friendlyMessage(for: raw)
+    }
+    notice = UserNotice(kind: .error, title: "\(operation)失败", message: message)
+  }
+
+  private func detailedImageFailure(in raw: String) -> String? {
+    let markers = [
+      "image", "metadata", "png", "jpeg", "jpg", "webp", "heic", "tiff",
+      "pixel", "50 mb", "16 mb", "50mp", "16384", "图片", "像素",
+    ]
+    let lines = raw.split(whereSeparator: \.isNewline).map {
+      String($0).trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+    let includesImageDetail: (String) -> Bool = { line in
+      let lower = line.lowercased()
+      return markers.contains { lower.contains($0) }
+    }
+    let line = lines.first(where: { line in
+      (line.hasPrefix("Error: ") || line.hasPrefix("Paletide: ")) && includesImageDetail(line)
+    }) ?? lines.first(where: { line in
+      !line.hasPrefix("at ") && !line.contains("throw new Error") && includesImageDetail(line)
+    })
+    guard var detail = line else { return nil }
+    for prefix in ["Paletide: ", "Error: "] where detail.hasPrefix(prefix) {
+      detail.removeFirst(prefix.count)
+    }
+    return detail
   }
 
   private func friendlyMessage(for raw: String) -> String {
@@ -767,11 +1091,11 @@ final class AppModel: ObservableObject {
     if lower.contains("config not found") {
       return "请先打开 Codex 一次，完成初始设置后退出，再重试。"
     }
-    if lower.contains("larger than 50") || lower.contains("larger than 16") {
-      return "图片文件过大，请选择更小的图片。"
-    }
-    if lower.contains("metadata is invalid") || lower.contains("could not be used as a theme") {
-      return "图片无法识别，或尺寸超出限制。请改用普通的 PNG 或 JPEG 图片。"
+    if (lower.contains("larger than 50") || lower.contains("larger than 16")
+      || lower.contains("metadata is invalid") || lower.contains("could not be used as a theme")),
+      let detail = detailedImageFailure(in: raw)
+    {
+      return detail
     }
     if lower.contains("signature") || lower.contains("signing team") {
       return "Codex 完整性校验失败。请从官方渠道重新安装 Codex。"

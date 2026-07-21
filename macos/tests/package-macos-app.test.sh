@@ -93,6 +93,8 @@ done
   "$ROOT/scripts/common-macos.sh" \
   "$ROOT/scripts/license-check.mjs" \
   "$ROOT/scripts/license-lease.mjs" \
+  "$ROOT/scripts/theme-schema.mjs" \
+  "$ROOT/scripts/theme-transaction.mjs" \
   "$APP/Contents/Resources/engine/scripts/"
 /bin/cp \
   "$ROOT/references/asset-provenance.md" \

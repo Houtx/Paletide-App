@@ -39,6 +39,27 @@ if ! /usr/bin/grep -F -q 'sfimage=paintpalette.fill' \
   printf 'SwiftBar menu title must retain the Paletide palette icon.\n' >&2
   exit 1
 fi
+
+# The designer needs a standalone resizable window. An attached SwiftUI sheet
+# has no user resize affordance even when its backing NSWindow is marked resizable.
+if /usr/bin/grep -F -q '.sheet(item: $model.pendingCompositionEditor)' \
+  "$ROOT/app/Sources/Views.swift"; then
+  printf 'The designer editor regressed to a non-resizable attached sheet.\n' >&2
+  exit 1
+fi
+/usr/bin/grep -F -q \
+  'Window("Paletide 设计师模式", id: PaletideWindowID.themeDesigner)' \
+  "$ROOT/app/Sources/PaletideApp.swift"
+/usr/bin/grep -F -q '.windowResizability(.contentMinSize)' \
+  "$ROOT/app/Sources/PaletideApp.swift"
+/usr/bin/grep -F -q 'openWindow(id: PaletideWindowID.themeDesigner)' \
+  "$ROOT/app/Sources/Views.swift"
+/usr/bin/grep -F -q \
+  'window.standardWindowButton(.closeButton)?.isEnabled = allowsClosing' \
+  "$ROOT/app/Sources/Views.swift"
+/usr/bin/grep -F -q '.disabled(model.pendingCompositionEditor != nil)' \
+  "$ROOT/app/Sources/Views.swift"
+
 if /usr/bin/grep -n -E 'Codex Dream Skin|CODEX DREAM SKIN|DREAM SKIN ONLINE' \
   "$ROOT/app/Info.plist" \
   "$ROOT/app/Sources/PaletideApp.swift" \
@@ -76,7 +97,9 @@ fi
 "$NODE" "$ROOT/tests/bundled-presets.test.mjs"
 "$NODE" "$ROOT/tests/injector-bootstrap.test.mjs"
 "$NODE" "$ROOT/tests/renderer-inject.test.mjs"
+"$NODE" "$ROOT/tests/theme-schema.test.mjs"
 "$NODE" "$ROOT/tests/theme-stage.test.mjs"
+"$NODE" "$ROOT/tests/theme-transaction.test.mjs"
 "$NODE" "$ROOT/tests/license-lease.test.mjs"
 "$NODE" "$ROOT/tests/license-check.test.mjs"
 
@@ -128,6 +151,7 @@ RECOVERY_ENGINE="$TMP/recovery-engine"
 /bin/cp \
   "$ROOT/scripts/injector.mjs" \
   "$ROOT/scripts/image-metadata.mjs" \
+  "$ROOT/scripts/theme-schema.mjs" \
   "$RECOVERY_ENGINE/scripts/"
 "$NODE" "$RECOVERY_ENGINE/scripts/injector.mjs" --check-payload \
   --theme-dir "$ROOT/presets/preset-midnight-aurora" >/dev/null
@@ -288,15 +312,24 @@ MIGRATION_HOME="$TMP/migration-home"
   /usr/bin/printf "%s\n" "legacy-image-fixture" > "$THEME_DIR/background.jpg"
   seed_bundled_presets
   refresh_active_bundled_preset
-  /usr/bin/cmp -s "$THEME_DIR/background.jpg" \
-    "$STATE_ROOT/themes/preset-romantic-rose/background.jpg"
-  /usr/bin/cmp -s "$THEME_DIR/home-hero.jpg" \
-    "$STATE_ROOT/themes/preset-romantic-rose/home-hero.jpg"
-  /usr/bin/cmp -s "$THEME_DIR/task-background.jpg" \
-    "$STATE_ROOT/themes/preset-romantic-rose/task-background.jpg"
-  /usr/bin/cmp -s "$THEME_DIR/theme.json" \
-    "$STATE_ROOT/themes/preset-romantic-rose/theme.json"
 ' _ "$LICENSE_TEST_ROOT"
+MIGRATION_STATE="$MIGRATION_HOME/Library/Application Support/CodexDreamSkinStudio"
+"$NODE" -e '
+  const fs = require("fs");
+  const path = require("path");
+  const [activeRoot, sourceRoot] = process.argv.slice(1);
+  const active = JSON.parse(fs.readFileSync(path.join(activeRoot, "theme.json"), "utf8"));
+  const source = JSON.parse(fs.readFileSync(path.join(sourceRoot, "theme.json"), "utf8"));
+  if (active.id !== source.id || active.name !== source.name) process.exit(1);
+  const roles = ["homeHero", "homeBackground", "taskBackground"];
+  for (const role of roles) {
+    const activeName = active.artworks?.[role]?.image ?? active.image;
+    const sourceName = source.artworks?.[role]?.image ?? source.image;
+    if (!/^art-[0-9a-f]{64}\.(?:png|jpe?g|webp)$/.test(activeName)) process.exit(1);
+    if (!fs.readFileSync(path.join(activeRoot, activeName))
+      .equals(fs.readFileSync(path.join(sourceRoot, sourceName)))) process.exit(1);
+  }
+' "$MIGRATION_STATE/theme" "$MIGRATION_STATE/themes/preset-romantic-rose"
 
 # Theme switches stage files and publish theme.json last, preserving a complete
 # active pack while the watcher is running.
@@ -318,14 +351,17 @@ fi
 /usr/bin/env HOME="$SWITCH_HOME" NODE="$NODE" \
   "$LICENSE_TEST_ROOT/scripts/switch-theme-macos.sh" \
   --id preset-switch-fixture --no-apply >/dev/null
-/usr/bin/cmp -s "$SWITCH_STATE/theme/background.png" \
-  "$SWITCH_STATE/themes/preset-switch-fixture/background.png"
 [ ! -e "$SWITCH_STATE/theme/old.png" ]
 "$NODE" -e '
   const fs = require("fs");
+  const path = require("path");
   const theme = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
   if (theme.id !== "preset-switch-fixture" || theme.name !== "切换测试") process.exit(1);
-' "$SWITCH_STATE/theme/theme.json"
+  if (!/^art-[0-9a-f]{64}\.png$/.test(theme.image)) process.exit(1);
+  if (!fs.readFileSync(path.join(path.dirname(process.argv[1]), theme.image))
+    .equals(fs.readFileSync(process.argv[2]))) process.exit(1);
+' "$SWITCH_STATE/theme/theme.json" \
+  "$SWITCH_STATE/themes/preset-switch-fixture/background.png"
 [ -z "$(/usr/bin/find "$SWITCH_STATE" -maxdepth 1 -name '.theme-switch.*' -print -quit)" ]
 
 # Image imports must validate a complete staged pack before publishing. A fake
@@ -449,9 +485,17 @@ LAYERED_IMPORTED_ID="$(/usr/bin/basename "$LAYERED_IMPORTED_DIR")"
 /usr/bin/env HOME="$IMPORT_HOME" NODE="$NODE" \
   "$LICENSE_TEST_ROOT/scripts/switch-theme-macos.sh" \
   --id "$LAYERED_IMPORTED_ID" --no-apply >/dev/null
-for image in home-hero.jpg home-background.jpg task-background.jpg theme.json; do
-  [ -s "$IMPORT_STATE/theme/$image" ]
-done
+"$NODE" -e '
+  const fs = require("fs");
+  const path = require("path");
+  const root = process.argv[1];
+  const theme = JSON.parse(fs.readFileSync(path.join(root, "theme.json"), "utf8"));
+  if (theme.image !== theme.artworks?.homeBackground?.image) process.exit(1);
+  for (const artwork of Object.values(theme.artworks || {})) {
+    if (!/^art-[0-9a-f]{64}\.jpg$/.test(artwork.image)) process.exit(1);
+    if (!fs.statSync(path.join(root, artwork.image)).isFile()) process.exit(1);
+  }
+' "$IMPORT_STATE/theme"
 [ ! -e "$IMPORT_STATE/theme/background.jpg" ]
 
 RUNTIME_HOME="$TMP/runtime-home"
@@ -820,7 +864,7 @@ for invalid_case in \
     name-control) EXPECTED_INVALID_FIELD='name' ;;
   esac
   /usr/bin/printf '%s\n' "$INVALID_OUTPUT" | /usr/bin/grep -F -q \
-    "invalid $EXPECTED_INVALID_FIELD field"
+    "theme.json.$EXPECTED_INVALID_FIELD"
 done
 
 /bin/mkdir -p "$TMP/missing-theme"
@@ -915,7 +959,10 @@ fi
 # case aliases on the default case-insensitive macOS filesystem.
 RESET_FIXTURE="$TMP/Reset-Project"
 /bin/mkdir -p "$RESET_FIXTURE/scripts"
-/bin/cp "$ROOT/scripts/write-theme.mjs" "$RESET_FIXTURE/scripts/write-theme.mjs"
+/bin/cp \
+  "$ROOT/scripts/write-theme.mjs" \
+  "$ROOT/scripts/theme-schema.mjs" \
+  "$RESET_FIXTURE/scripts/"
 : > "$RESET_FIXTURE/keep-me"
 /bin/ln -s "$RESET_FIXTURE" "$TMP/reset-project-link"
 if "$NODE" "$RESET_FIXTURE/scripts/write-theme.mjs" reset-demo \
@@ -1072,7 +1119,7 @@ CRLF_BACKUP="$TMP/config-crlf-backup.json"
 "$NODE" "$ROOT/scripts/theme-config.mjs" restore "$CRLF_CONFIG" "$CRLF_BACKUP" >/dev/null
 /usr/bin/cmp -s "$CRLF_CONFIG" "$TMP/original-crlf.toml"
 
-/usr/bin/env -u HOME /bin/bash -c '. "$1/scripts/common-macos.sh"; [ -n "$HOME" ] && [ "$SKIN_VERSION" = "1.8.0" ]' _ "$ROOT"
+/usr/bin/env -u HOME /bin/bash -c '. "$1/scripts/common-macos.sh"; [ -n "$HOME" ] && [ "$SKIN_VERSION" = "2.0.0" ]' _ "$ROOT"
 
 # The optional SwiftBar installer must never copy a few new scripts over an old
 # engine. It may target an installed engine only when the version and license
@@ -1086,7 +1133,7 @@ if HOME="$MENUBAR_HOME" "$ROOT/scripts/install-menubar-macos.sh" --print-engine-
   printf 'Menu bar installer accepted a mismatched installed engine.\n' >&2
   exit 1
 fi
-/usr/bin/grep -F -q 'Installed components do not match Paletide 1.8.0.' \
+/usr/bin/grep -F -q 'Installed components do not match Paletide 2.0.0.' \
   "$TMP/menubar-mismatch.out"
 for required in \
   VERSION \
@@ -1095,6 +1142,7 @@ for required in \
   scripts/apply-from-menubar-macos.sh scripts/switch-theme-macos.sh \
   scripts/load-image-theme-macos.sh scripts/injector.mjs \
   scripts/license-check.mjs scripts/license-lease.mjs \
+  scripts/theme-schema.mjs scripts/theme-transaction.mjs \
   assets/license-public-key.pem; do
   /bin/mkdir -p "$MENUBAR_INSTALL_ROOT/$(/usr/bin/dirname "$required")"
   /bin/cp "$ROOT/$required" "$MENUBAR_INSTALL_ROOT/$required"
@@ -1109,6 +1157,8 @@ COMMAND_RUNNER_TEST="$TMP/command-runner-test"
   -swift-version 5 \
   -parse-as-library \
   "$ROOT/app/Sources/Models.swift" \
+  "$ROOT/app/Sources/ThemeImageValidator.swift" \
+  "$ROOT/app/Sources/ThemeCompositionRenderer.swift" \
   "$ROOT/app/Sources/EngineController.swift" \
   "$ROOT/tests/command-runner.test.swift" \
   -o "$COMMAND_RUNNER_TEST"
@@ -1135,6 +1185,15 @@ PREVIEW_ANALYSIS_TEST="$TMP/theme-preview-analysis-test"
   -o "$PREVIEW_ANALYSIS_TEST"
 "$PREVIEW_ANALYSIS_TEST"
 
+THEME_IMAGE_VALIDATOR_TEST="$TMP/theme-image-validator-test"
+/usr/bin/xcrun swiftc \
+  -swift-version 5 \
+  -parse-as-library \
+  "$ROOT/app/Sources/ThemeImageValidator.swift" \
+  "$ROOT/tests/theme-image-validator.test.swift" \
+  -o "$THEME_IMAGE_VALIDATOR_TEST"
+"$THEME_IMAGE_VALIDATOR_TEST"
+
 ARTWORK_MODEL_TEST="$TMP/theme-artwork-model-test"
 /usr/bin/xcrun swiftc \
   -swift-version 5 \
@@ -1143,6 +1202,26 @@ ARTWORK_MODEL_TEST="$TMP/theme-artwork-model-test"
   "$ROOT/tests/theme-artwork-model.test.swift" \
   -o "$ARTWORK_MODEL_TEST"
 "$ARTWORK_MODEL_TEST"
+
+COMPOSITION_MODEL_TEST="$TMP/theme-composition-model-test"
+/usr/bin/xcrun swiftc \
+  -swift-version 5 \
+  -parse-as-library \
+  "$ROOT/app/Sources/Models.swift" \
+  "$ROOT/tests/theme-composition-model.test.swift" \
+  -o "$COMPOSITION_MODEL_TEST"
+"$COMPOSITION_MODEL_TEST"
+
+COMPOSITION_RENDERER_TEST="$TMP/theme-composition-renderer-test"
+/usr/bin/xcrun swiftc \
+  -swift-version 5 \
+  -parse-as-library \
+  "$ROOT/app/Sources/Models.swift" \
+  "$ROOT/app/Sources/ThemeImageValidator.swift" \
+  "$ROOT/app/Sources/ThemeCompositionRenderer.swift" \
+  "$ROOT/tests/theme-composition-renderer.test.swift" \
+  -o "$COMPOSITION_RENDERER_TEST"
+"$COMPOSITION_RENDERER_TEST"
 
 CROP_MATH_TEST="$TMP/theme-crop-math-test"
 /usr/bin/xcrun swiftc \
@@ -1159,6 +1238,8 @@ SETUP_GATE_TEST="$TMP/component-setup-gate-test"
   -swift-version 5 \
   -parse-as-library \
   "$ROOT/app/Sources/Models.swift" \
+  "$ROOT/app/Sources/ThemeImageValidator.swift" \
+  "$ROOT/app/Sources/ThemeCompositionRenderer.swift" \
   "$ROOT/app/Sources/EngineController.swift" \
   "$ROOT/tests/component-setup-gate.test.swift" \
   -o "$SETUP_GATE_TEST"
@@ -1169,6 +1250,8 @@ THEME_LIBRARY_MERGE_TEST="$TMP/theme-library-merge-test"
   -swift-version 5 \
   -parse-as-library \
   "$ROOT/app/Sources/Models.swift" \
+  "$ROOT/app/Sources/ThemeImageValidator.swift" \
+  "$ROOT/app/Sources/ThemeCompositionRenderer.swift" \
   "$ROOT/app/Sources/EngineController.swift" \
   "$ROOT/tests/theme-library-merge.test.swift" \
   -o "$THEME_LIBRARY_MERGE_TEST"
@@ -1198,6 +1281,8 @@ APP_MODEL_UPDATE_TEST="$TMP/app-model-update-test"
   -swift-version 5 \
   -parse-as-library \
   "$ROOT/app/Sources/Models.swift" \
+  "$ROOT/app/Sources/ThemeCompositionRenderer.swift" \
+  "$ROOT/app/Sources/ThemeImageValidator.swift" \
   "$ROOT/app/Sources/EngineController.swift" \
   "$ROOT/app/Sources/LicenseController.swift" \
   "$ROOT/app/Sources/UpdateController.swift" \
@@ -1209,7 +1294,7 @@ APP_MODEL_UPDATE_TEST="$TMP/app-model-update-test"
 [ "$(/usr/bin/grep -F -c 'guard requireComponentsReady() else { return }' \
   "$ROOT/app/Sources/AppModel.swift")" -eq 3 ]
 [ "$(/usr/bin/grep -F -c 'guard requireLicense() else { return }' \
-  "$ROOT/app/Sources/AppModel.swift")" -eq 5 ]
+  "$ROOT/app/Sources/AppModel.swift")" -eq 8 ]
 [ "$(/usr/bin/grep -F -c 'title: "在线租约至"' \
   "$ROOT/app/Sources/Views.swift")" -eq 1 ]
 [ "$(/usr/bin/grep -F -c 'title: "断网可用至"' \
@@ -1226,6 +1311,10 @@ fi
 [ "$(/usr/bin/grep -F -c 'Task { [weak self] in await self?.checkForUpdates(manual: false) }' \
   "$ROOT/app/Sources/AppModel.swift")" -eq 1 ]
 [ "$(/usr/bin/grep -F -c 'Label("下载更新", systemImage: "arrow.down.circle.fill")' \
+  "$ROOT/app/Sources/Views.swift")" -eq 1 ]
+[ "$(/usr/bin/grep -F -c 'model.openOfficialWebsite()' \
+  "$ROOT/app/Sources/Views.swift")" -eq 1 ]
+[ "$(/usr/bin/grep -F -c 'Label("访问官网", systemImage: "arrow.up.right.square")' \
   "$ROOT/app/Sources/Views.swift")" -eq 1 ]
 [ "$(/usr/bin/grep -F -c 'case .about: return "关于与更新"' \
   "$ROOT/app/Sources/Models.swift")" -eq 1 ]
@@ -1246,6 +1335,8 @@ TEST_APP="$TMP/Paletide.app"
 [ -x "$TEST_APP/Contents/Resources/engine/scripts/start-dream-skin-macos.sh" ]
 [ -f "$TEST_APP/Contents/Resources/engine/scripts/license-check.mjs" ]
 [ -f "$TEST_APP/Contents/Resources/engine/scripts/license-lease.mjs" ]
+[ -f "$TEST_APP/Contents/Resources/engine/scripts/theme-schema.mjs" ]
+[ -f "$TEST_APP/Contents/Resources/engine/scripts/theme-transaction.mjs" ]
 [ -f "$TEST_APP/Contents/Resources/engine/assets/license-public-key.pem" ]
 [ -f "$TEST_APP/Contents/Resources/engine/ASSET_MANIFEST.json" ]
 [ -f "$TEST_APP/Contents/Resources/engine/PRIVACY.md" ]

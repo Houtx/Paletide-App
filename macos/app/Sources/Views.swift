@@ -4,8 +4,67 @@ import SwiftUI
 
 private let brandColor = Color(red: 0.84, green: 0.24, blue: 0.31)
 
+struct EditorWindowConfigurator: NSViewRepresentable {
+  let minimumSize: NSSize
+  var preferredSize: NSSize? = nil
+  var allowsClosing = true
+
+  final class HostingView: NSView {
+    var minimumSize: NSSize = .zero
+    var preferredSize: NSSize?
+    var allowsClosing = true
+    weak var configuredWindow: NSWindow?
+    var appliedInitialSize = false
+
+    override func viewDidMoveToWindow() {
+      super.viewDidMoveToWindow()
+      configureWindow()
+    }
+
+    func configureWindow() {
+      guard let window else { return }
+      if configuredWindow !== window {
+        configuredWindow = window
+        appliedInitialSize = false
+      }
+      window.styleMask.insert(.resizable)
+      window.contentMinSize = minimumSize
+      window.contentMaxSize = NSSize(width: 10_000, height: 10_000)
+      window.standardWindowButton(.closeButton)?.isEnabled = allowsClosing
+      guard !appliedInitialSize, let preferredSize else { return }
+      let visibleSize = window.screen?.visibleFrame.size ?? NSScreen.main?.visibleFrame.size
+      let maximumSize = NSSize(
+        width: max(minimumSize.width, (visibleSize?.width ?? preferredSize.width) - 24),
+        height: max(minimumSize.height, (visibleSize?.height ?? preferredSize.height) - 24)
+      )
+      window.setContentSize(NSSize(
+        width: min(preferredSize.width, maximumSize.width),
+        height: min(preferredSize.height, maximumSize.height)
+      ))
+      appliedInitialSize = true
+    }
+  }
+
+  func makeNSView(context: Context) -> HostingView {
+    let view = HostingView(frame: .zero)
+    view.minimumSize = minimumSize
+    view.preferredSize = preferredSize
+    view.allowsClosing = allowsClosing
+    return view
+  }
+
+  func updateNSView(_ nsView: HostingView, context: Context) {
+    nsView.minimumSize = minimumSize
+    nsView.preferredSize = preferredSize
+    nsView.allowsClosing = allowsClosing
+    nsView.configureWindow()
+  }
+}
+
 struct RootView: View {
   @EnvironmentObject private var model: AppModel
+  @Environment(\.openWindow) private var openWindow
+  @State private var showsCompositionTemplates = false
 
   var body: some View {
     NavigationSplitView {
@@ -34,17 +93,27 @@ struct RootView: View {
           .environmentObject(model)
       }
     }
+    .disabled(model.pendingCompositionEditor != nil)
     .tint(brandColor)
     .toolbar {
       ToolbarItemGroup(placement: .primaryAction) {
         if model.selectedSection == .themes {
-          Button {
-            model.chooseImage()
+          Menu {
+            Button {
+              model.chooseImage()
+            } label: {
+              Label("标准主题", systemImage: "photo.on.rectangle")
+            }
+            Button {
+              showsCompositionTemplates = true
+            } label: {
+              Label("设计师模式", systemImage: "square.3.layers.3d")
+            }
           } label: {
-            Label("导入图片", systemImage: "photo.on.rectangle")
+            Label("新建主题", systemImage: "plus")
           }
           .disabled(model.isBusy)
-          .help("导入本地图片")
+          .help("新建标准主题或设计师主题")
         }
 
         Button {
@@ -66,12 +135,18 @@ struct RootView: View {
         .help(model.selectedSection == .about ? "检查更新" : "刷新")
       }
     }
-    .alert(item: $model.notice) { notice in
-      alert(for: notice)
+    .alert(item: rootNoticeBinding) { notice in
+      makeUserNoticeAlert(for: notice, model: model)
     }
-    .sheet(item: $model.pendingImport) { selection in
-      ImportThemeSheet(selection: selection)
+    .sheet(item: $model.pendingThemeEditor) { session in
+      ThemeStudioSheet(session: session)
         .environmentObject(model)
+    }
+    .sheet(isPresented: $showsCompositionTemplates) {
+      DesignerTemplatePickerSheet { template in
+        showsCompositionTemplates = false
+        model.createCompositionTheme(template: template)
+      }
     }
     .sheet(isPresented: $model.showsDiagnostics) {
       DiagnosticsSheet(text: model.diagnosticsText, onExport: model.exportDiagnostics)
@@ -91,36 +166,64 @@ struct RootView: View {
           .transition(.move(edge: .bottom).combined(with: .opacity))
       }
     }
+    .onAppear(perform: openDesignerWindowIfNeeded)
+    .onChange(of: model.pendingCompositionEditor?.id) { sessionID in
+      guard sessionID != nil else { return }
+      openDesignerWindowIfNeeded()
+    }
     .animation(.easeOut(duration: 0.18), value: model.toast)
   }
 
-  private func alert(for notice: UserNotice) -> Alert {
-    if notice.action == .installComponents {
-      return Alert(
-        title: Text(notice.title),
-        message: Text(notice.message),
-        primaryButton: .default(Text(model.setupButtonTitle)) {
-          Task { await model.installComponents() }
-        },
-        secondaryButton: .cancel(Text("稍后"))
-      )
-    }
-    if notice.action == .manageLicense {
-      return Alert(
-        title: Text(notice.title),
-        message: Text(notice.message),
-        primaryButton: .default(Text("打开授权管理")) {
-          model.selectedSection = .license
-        },
-        secondaryButton: .cancel(Text("稍后"))
-      )
-    }
+  private func openDesignerWindowIfNeeded() {
+    guard model.pendingCompositionEditor != nil else { return }
+    openWindow(id: PaletideWindowID.themeDesigner)
+  }
+
+  private var rootNoticeBinding: Binding<UserNotice?> {
+    Binding(
+      get: {
+        guard model.pendingThemeEditor == nil,
+          model.pendingCompositionEditor == nil
+        else { return nil }
+        return model.notice
+      },
+      set: { notice in
+        guard model.pendingThemeEditor == nil,
+          model.pendingCompositionEditor == nil
+        else { return }
+        model.notice = notice
+      }
+    )
+  }
+}
+
+@MainActor
+func makeUserNoticeAlert(for notice: UserNotice, model: AppModel) -> Alert {
+  if notice.action == .installComponents {
     return Alert(
       title: Text(notice.title),
       message: Text(notice.message),
-      dismissButton: .default(Text("好"))
+      primaryButton: .default(Text(model.setupButtonTitle)) {
+        Task { await model.installComponents() }
+      },
+      secondaryButton: .cancel(Text("稍后"))
     )
   }
+  if notice.action == .manageLicense {
+    return Alert(
+      title: Text(notice.title),
+      message: Text(notice.message),
+      primaryButton: .default(Text("打开授权管理")) {
+        model.selectedSection = .license
+      },
+      secondaryButton: .cancel(Text("稍后"))
+    )
+  }
+  return Alert(
+    title: Text(notice.title),
+    message: Text(notice.message),
+    dismissButton: .default(Text("好"))
+  )
 }
 
 private struct LicenseManagementView: View {
@@ -636,19 +739,50 @@ private struct ThemeCard: View {
             Text(theme.name)
               .font(.system(size: 15, weight: .semibold))
               .lineLimit(1)
-            Text(theme.isBuiltIn ? "内置主题" : "我的主题")
+            Text(theme.isBuiltIn ? "内置主题" : theme.kind == .composition ? "设计师主题" : "标准主题")
               .font(.caption)
               .foregroundStyle(.secondary)
           }
           Spacer(minLength: 8)
-          if !theme.isBuiltIn {
-            Button(role: .destructive) {
-              model.deleteTheme(theme)
+          HStack(spacing: 8) {
+            Button {
+              theme.isBuiltIn ? model.duplicateTheme(theme) : model.editTheme(theme)
             } label: {
-              Image(systemName: "trash")
+              Image(systemName: theme.isBuiltIn ? "doc.badge.plus" : "pencil")
             }
             .buttonStyle(.borderless)
-            .help("删除主题")
+            .help(theme.isBuiltIn ? "基于此主题创建" : "编辑主题")
+            .accessibilityLabel(theme.isBuiltIn ? "基于此主题创建" : "编辑主题")
+
+            if theme.kind == .standard {
+              Button {
+                model.createCompositionCopy(theme)
+              } label: {
+                Image(systemName: "square.3.layers.3d")
+              }
+              .buttonStyle(.borderless)
+              .help("创建设计师副本")
+              .accessibilityLabel("创建设计师副本")
+            }
+
+            if !theme.isBuiltIn {
+              Button {
+                model.duplicateTheme(theme)
+              } label: {
+                Image(systemName: "doc.on.doc")
+              }
+              .buttonStyle(.borderless)
+              .help("复制主题")
+              .accessibilityLabel("复制主题")
+
+              Button(role: .destructive) {
+                model.deleteTheme(theme)
+              } label: {
+                Image(systemName: "trash")
+              }
+              .buttonStyle(.borderless)
+              .help("删除主题")
+            }
           }
         }
 
@@ -739,7 +873,7 @@ private struct EmptyThemesView: View {
       Button {
         model.chooseImage()
       } label: {
-        Label("导入图片", systemImage: "photo.on.rectangle")
+        Label("新建标准主题", systemImage: "photo.on.rectangle")
       }
       .buttonStyle(.borderedProminent)
     }
@@ -915,6 +1049,35 @@ private struct AboutUpdatesView: View {
               .font(.caption.monospacedDigit())
               .foregroundStyle(.secondary)
           }
+        }
+
+        VStack(alignment: .leading, spacing: 12) {
+          Text("官方网站")
+            .font(.headline)
+          HStack(alignment: .center, spacing: 12) {
+            Image(systemName: "globe")
+              .foregroundStyle(brandColor)
+              .frame(width: 22)
+            VStack(alignment: .leading, spacing: 3) {
+              Text("paletide.haoyunqiankun.com")
+                .font(.system(size: 14, weight: .semibold))
+              Text("产品介绍、最新版本与使用信息")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 8)
+            Button {
+              model.openOfficialWebsite()
+            } label: {
+              Label("访问官网", systemImage: "arrow.up.right.square")
+            }
+            .buttonStyle(.bordered)
+          }
+          .padding(.horizontal, 14)
+          .padding(.vertical, 12)
+          .background(Color(nsColor: .controlBackgroundColor))
+          .clipShape(RoundedRectangle(cornerRadius: 6))
+          .overlay { RoundedRectangle(cornerRadius: 6).stroke(Color(nsColor: .separatorColor)) }
         }
 
         VStack(alignment: .leading, spacing: 12) {
@@ -1220,51 +1383,13 @@ private enum ThemePreviewPage: String, CaseIterable, Identifiable {
   }
 }
 
-private struct ThemeArtworkDraft {
-  let role: ThemeArtworkRole
-  var imageURL: URL
-  var previewAsset: ThemeImagePreviewAsset?
-  var automaticFocus = true
-  var focusX = 0.5
-  var focusY = 0.5
-  var zoom = 1.0
-
-  var effectiveFocus: ThemePreviewFocus {
-    ThemeArtworkFocus.resolve(
-      automaticFocus: automaticFocus,
-      manualFocus: ThemePreviewFocus(x: focusX, y: focusY),
-      analyzedFocus: previewAsset.map {
-        ThemePreviewFocus(x: $0.analysis.focusX, y: $0.analysis.focusY)
-      }
-    )
-  }
-
-  var aspectRatio: Double {
-    guard let size = previewAsset?.image.size, size.width > 0, size.height > 0 else {
-      return role.previewAspectRatio
-    }
-    return Double(size.width / size.height)
-  }
-
-  var importArtwork: ThemeImportArtwork {
-    ThemeImportArtwork(
-      imageURL: imageURL,
-      automaticFocus: automaticFocus,
-      manualFocus: ThemePreviewFocus(x: focusX, y: focusY),
-      analyzedFocus: previewAsset.map {
-        ThemePreviewFocus(x: $0.analysis.focusX, y: $0.analysis.focusY)
-      },
-      zoom: zoom
-    )
-  }
-}
-
 private struct ThemeArtworkPreview {
   let image: NSImage?
   let analysis: ThemeImagePreviewAnalysis?
   let focus: ThemePreviewFocus
   let aspectRatio: Double
   let zoom: Double
+  let effects: ThemeArtworkEffects?
 }
 
 private struct ThemePreviewArtwork: View {
@@ -1407,6 +1532,8 @@ private struct ThemeImportPreview: View {
   let appearance: ThemeAppearance
   let safeArea: ThemeSafeArea
   let taskMode: ThemeTaskMode
+  var palette: ThemePalette = .automatic(for: .auto)
+  var effects: ThemeEffects?
 
   var body: some View {
     Group {
@@ -1434,19 +1561,26 @@ private struct ThemeImportPreview: View {
     }
   }
 
-  private var shellBackground: Color {
-    isLight ? Color(red: 0.94, green: 0.95, blue: 0.96) : Color(red: 0.075, green: 0.085, blue: 0.105)
+  private var previewColors: ThemeColors {
+    palette.mode == .custom
+      ? palette.colors.normalized
+      : ThemeAdaptivePalette.colors(
+        sample: homeBackground?.analysis?.accentRGB,
+        appearance: isLight ? .light : .dark
+      )
   }
 
-  private var panelBackground: Color {
-    isLight ? Color.white : Color(red: 0.12, green: 0.13, blue: 0.16)
+  private var shellBackground: Color { Color(themeHex: previewColors.background) }
+  private var panelBackground: Color { Color(themeHex: previewColors.panel) }
+  private var secondaryPanelBackground: Color { Color(themeHex: previewColors.panelAlt) }
+  private var foreground: Color { Color(themeHex: previewColors.text) }
+  private var accent: Color { Color(themeHex: previewColors.accent) }
+  private var surface: ThemeSurfaceEffects { effects?.surface ?? ThemeEffects.legacy.surface }
+  private var surfaceCornerRadius: CGFloat { CGFloat(surface.cornerRadius * 0.42) }
+  private var glowIntensity: Double {
+    guard effects?.glow.mode != .off else { return 0 }
+    return effects?.glow.intensity ?? 0
   }
-
-  private var secondaryPanelBackground: Color {
-    isLight ? Color(red: 0.89, green: 0.91, blue: 0.92) : Color(red: 0.17, green: 0.18, blue: 0.21)
-  }
-
-  private var foreground: Color { isLight ? .black : .white }
 
   private var homeHero: ThemeArtworkPreview? { artworks[.homeHero] }
   private var homeBackground: ThemeArtworkPreview? { artworks[.homeBackground] }
@@ -1485,7 +1619,15 @@ private struct ThemeImportPreview: View {
   @ViewBuilder
   private func previewArtwork(_ role: ThemeArtworkRole) -> some View {
     if let artwork = artworks[role], let image = artwork.image {
-      ThemePreviewArtwork(image: image, focus: artwork.focus, zoom: artwork.zoom)
+      let treatment = artwork.effects ?? effects?.artwork ?? .legacy
+      ZStack {
+        ThemePreviewArtwork(image: image, focus: artwork.focus, zoom: artwork.zoom)
+          .opacity(treatment.opacity)
+          .brightness(treatment.brightness - 1)
+          .saturation(treatment.saturation)
+          .blur(radius: treatment.blur * 0.35)
+        (isLight ? Color.white : Color.black).opacity(treatment.scrim)
+      }
     } else {
       ZStack {
         secondaryPanelBackground
@@ -1560,21 +1702,17 @@ private struct ThemeImportPreview: View {
               (isLight ? Color.white : Color.black).opacity(isLight ? 0.66 : 0.60)
               VStack(spacing: 10) {
                 ZStack {
-                  if let image = homeHero?.image {
-                    ThemePreviewArtwork(
-                      image: image,
-                      focus: homeHeroDisplayFocus ?? ThemePreviewFocus(x: 0.5, y: 0.5),
-                      zoom: homeHero?.zoom ?? 1.0
-                    )
-                  } else {
-                    previewArtwork(.homeHero)
-                  }
+                  previewArtwork(.homeHero)
                   homeScrim
                   homeContent
                 }
                 .frame(maxWidth: .infinity)
                 .aspectRatio(5.6, contentMode: .fit)
-                .clipShape(RoundedRectangle(cornerRadius: 5))
+                .clipShape(RoundedRectangle(cornerRadius: surfaceCornerRadius))
+                .shadow(
+                  color: accent.opacity(glowIntensity * 0.55),
+                  radius: glowIntensity * 16
+                )
 
                 HStack(spacing: 8) {
                   ForEach(0..<3, id: \.self) { index in
@@ -1588,8 +1726,17 @@ private struct ThemeImportPreview: View {
                     }
                     .padding(8)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(panelBackground.opacity(0.78))
-                    .clipShape(RoundedRectangle(cornerRadius: 4))
+                    .background { previewSurface(opacity: 0.78) }
+                    .clipShape(RoundedRectangle(cornerRadius: surfaceCornerRadius))
+                    .overlay {
+                      RoundedRectangle(cornerRadius: surfaceCornerRadius)
+                        .stroke(accent.opacity(surface.border * 0.34), lineWidth: max(0.5, surface.border))
+                    }
+                    .shadow(
+                      color: .black.opacity(surface.shadow * 0.18),
+                      radius: surface.shadow * 7,
+                      y: surface.shadow * 2
+                    )
                   }
                 }
                 Spacer(minLength: 0)
@@ -1599,6 +1746,9 @@ private struct ThemeImportPreview: View {
           }
         }
         previewBadge
+        if effects?.motion.mode == .dynamic, (effects?.motion.intensity ?? 0) > 0 {
+          ThemeStudioSparkles(color: accent, intensity: effects?.motion.intensity ?? 0.5)
+        }
       }
     }
   }
@@ -1654,7 +1804,7 @@ private struct ThemeImportPreview: View {
     .padding(.vertical, 13)
     .frame(width: width)
     .frame(maxHeight: .infinity, alignment: .leading)
-    .background(panelBackground.opacity(translucent ? 0.72 : 1))
+    .background { previewSurface(opacity: translucent ? 0.72 : 1) }
   }
 
   private var previewTopBar: some View {
@@ -1669,7 +1819,9 @@ private struct ThemeImportPreview: View {
     }
     .padding(.horizontal, 10)
     .frame(height: 27)
-    .background(panelBackground.opacity(page == .task && taskStyle == .windowBackground ? 0.70 : 0.96))
+    .background {
+      previewSurface(opacity: page == .task && taskStyle == .windowBackground ? 0.70 : 0.96)
+    }
   }
 
   @ViewBuilder
@@ -1776,28 +1928,28 @@ private struct ThemeImportPreview: View {
     VStack(spacing: 9) {
       HStack {
         RoundedRectangle(cornerRadius: 5)
-          .fill(panelBackground.opacity(0.88))
+          .fill(panelBackground.opacity(0.88 * surface.opacity))
           .frame(width: 126, height: 28)
         Spacer()
       }
       HStack {
         Spacer()
         RoundedRectangle(cornerRadius: 5)
-          .fill(secondaryPanelBackground.opacity(0.90))
+          .fill(secondaryPanelBackground.opacity(0.90 * surface.opacity))
           .frame(width: 104, height: 24)
       }
       HStack {
         RoundedRectangle(cornerRadius: 5)
-          .fill(panelBackground.opacity(0.88))
+          .fill(panelBackground.opacity(0.88 * surface.opacity))
           .frame(width: 148, height: 36)
         Spacer()
       }
       Spacer(minLength: 0)
       RoundedRectangle(cornerRadius: 7)
-        .fill(panelBackground.opacity(0.94))
+        .fill(panelBackground.opacity(0.94 * surface.opacity))
         .overlay {
           RoundedRectangle(cornerRadius: 7)
-            .stroke(foreground.opacity(0.16))
+            .stroke(accent.opacity(0.16 + surface.border * 0.28), lineWidth: max(0.5, surface.border))
         }
         .frame(height: 31)
     }
@@ -1813,6 +1965,18 @@ private struct ThemeImportPreview: View {
       .background(panelBackground.opacity(0.86))
       .clipShape(RoundedRectangle(cornerRadius: 4))
       .padding(9)
+  }
+
+  @ViewBuilder
+  private func previewSurface(opacity: Double) -> some View {
+    ZStack {
+      panelBackground.opacity(opacity * surface.opacity)
+      if surface.material != .solid {
+        Rectangle()
+          .fill(surface.material == .crystal ? .ultraThinMaterial : .thinMaterial)
+          .opacity(min(0.82, surface.blur / 30))
+      }
+    }
   }
 }
 
@@ -1833,8 +1997,47 @@ private struct SettingHelpText: View {
   }
 }
 
+private struct LegacyThemeArtworkDraft {
+  let role: ThemeArtworkRole
+  var imageURL: URL
+  var previewAsset: ThemeImagePreviewAsset?
+  var automaticFocus = true
+  var focusX = 0.5
+  var focusY = 0.5
+  var zoom = 1.0
+
+  var effectiveFocus: ThemePreviewFocus {
+    ThemeArtworkFocus.resolve(
+      automaticFocus: automaticFocus,
+      manualFocus: ThemePreviewFocus(x: focusX, y: focusY),
+      analyzedFocus: previewAsset.map {
+        ThemePreviewFocus(x: $0.analysis.focusX, y: $0.analysis.focusY)
+      }
+    )
+  }
+
+  var aspectRatio: Double {
+    guard let size = previewAsset?.image.size, size.width > 0, size.height > 0 else {
+      return role.previewAspectRatio
+    }
+    return Double(size.width / size.height)
+  }
+
+  var importArtwork: ThemeImportArtwork {
+    ThemeImportArtwork(
+      imageURL: imageURL,
+      automaticFocus: automaticFocus,
+      manualFocus: ThemePreviewFocus(x: focusX, y: focusY),
+      analyzedFocus: previewAsset.map {
+        ThemePreviewFocus(x: $0.analysis.focusX, y: $0.analysis.focusY)
+      },
+      zoom: zoom
+    )
+  }
+}
+
 private struct ThemeArtworkSlotRow: View {
-  let draft: ThemeArtworkDraft
+  let draft: LegacyThemeArtworkDraft
   let isSelected: Bool
   let onSelect: () -> Void
   let onReplace: () -> Void
@@ -1889,6 +2092,872 @@ private struct ThemeArtworkSlotRow: View {
   }
 }
 
+private enum ThemeStudioLevel: String, CaseIterable, Identifiable {
+  case basic
+  case advanced
+
+  var id: String { rawValue }
+  var title: String { self == .basic ? "常用" : "精细参数" }
+}
+
+private struct ThemeStudioLoadedAsset {
+  let url: URL
+  let asset: ThemeImagePreviewAsset
+}
+
+private struct ThemeStudioSheet: View {
+  @EnvironmentObject private var model: AppModel
+  @Environment(\.dismiss) private var dismiss
+
+  let session: ThemeEditorSession
+  private let baselineDraft: ThemeEditorDraft
+
+  @State private var draft: ThemeEditorDraft
+  @State private var level: ThemeStudioLevel = .basic
+  @State private var previewPage: ThemePreviewPage = .home
+  @State private var previewAppearance: ThemeAppearance
+  @State private var selectedRole: ThemeArtworkRole = .homeHero
+  @State private var loadedAssets: [ThemeArtworkRole: ThemeStudioLoadedAsset] = [:]
+  @State private var undoStack: [ThemeEditorDraft] = []
+  @State private var redoStack: [ThemeEditorDraft] = []
+  @State private var selectedEffectsPreset: ThemeEffectsPreset?
+
+  init(session: ThemeEditorSession) {
+    self.session = session
+    baselineDraft = session.draft
+    _draft = State(initialValue: session.draft)
+    _previewAppearance = State(initialValue: session.draft.appearance == .dark ? .dark : .light)
+    let preset = ThemeEffectsPreset.allCases.first { $0.effects == session.draft.effects }
+    _selectedEffectsPreset = State(initialValue: preset)
+  }
+
+  var body: some View {
+    VStack(spacing: 0) {
+      header
+      Divider()
+      HStack(spacing: 0) {
+        settingsColumn
+          .frame(width: 370)
+        Divider()
+        previewColumn
+          .frame(maxWidth: .infinity, maxHeight: .infinity)
+      }
+      Divider()
+      footer
+    }
+    .frame(minWidth: 940, idealWidth: 1_140, minHeight: 620, idealHeight: 740)
+    .background(EditorWindowConfigurator(
+      minimumSize: NSSize(width: 940, height: 620),
+      preferredSize: NSSize(width: 1_140, height: 740)
+    ))
+    .task(id: previewLoadKey) { await loadCurrentPreviews() }
+    .interactiveDismissDisabled(model.isBusy)
+    .alert(item: $model.notice) { makeUserNoticeAlert(for: $0, model: model) }
+    .overlay {
+      if model.isBusy {
+        BusyOverlay(title: model.operationTitle) { model.cancelCurrentOperation() }
+      }
+    }
+  }
+
+  private var header: some View {
+    HStack(spacing: 14) {
+      VStack(alignment: .leading, spacing: 2) {
+        Text(session.origin.title)
+          .font(.system(size: 19, weight: .semibold))
+        Text("主题工作室")
+          .font(.caption)
+          .foregroundStyle(.secondary)
+      }
+      Spacer()
+      Picker("编辑模式", selection: $level) {
+        ForEach(ThemeStudioLevel.allCases) { Text($0.title).tag($0) }
+      }
+      .pickerStyle(.segmented)
+      .labelsHidden()
+      .frame(width: 160)
+
+      Button(action: undo) { Image(systemName: "arrow.uturn.backward") }
+        .disabled(undoStack.isEmpty || model.isBusy)
+        .help("撤销")
+      Button(action: redo) { Image(systemName: "arrow.uturn.forward") }
+        .disabled(redoStack.isEmpty || model.isBusy)
+        .help("重做")
+      Button(action: restoreBaseline) { Image(systemName: "arrow.counterclockwise") }
+        .disabled(draft == baselineDraft || model.isBusy)
+        .help("恢复预设")
+      Label("仅保存在本机", systemImage: "lock.fill")
+        .font(.caption)
+        .foregroundStyle(.secondary)
+    }
+    .padding(.horizontal, 20)
+    .frame(height: 66)
+  }
+
+  private var settingsColumn: some View {
+    ScrollView {
+      VStack(alignment: .leading, spacing: 14) {
+        GroupBox {
+          VStack(alignment: .leading, spacing: 10) {
+            FieldLabel("主题名称")
+            TextField("主题名称", text: draftBinding(\.name))
+              .textFieldStyle(.roundedBorder)
+            FieldLabel("外观")
+            Picker("外观", selection: draftBinding(\.appearance)) {
+              ForEach(ThemeAppearance.allCases) { Text($0.title).tag($0) }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+          }
+          .padding(.top, 4)
+        } label: {
+          Label("主题", systemImage: "paintpalette")
+        }
+
+        artworkSettings
+        paletteSettings
+        surfaceSettings
+        motionSettings
+      }
+      .padding(16)
+    }
+  }
+
+  private var artworkSettings: some View {
+    GroupBox {
+      VStack(alignment: .leading, spacing: 10) {
+        ForEach(ThemeArtworkRole.allCases) { role in
+          let artwork = draft.artworks.artwork(for: role)
+          ThemeStudioArtworkRow(
+            artwork: artwork,
+            asset: previewAsset(for: role),
+            focus: effectiveFocus(for: role),
+            isSelected: selectedRole == role,
+            onSelect: { select(role) },
+            onReplace: { replaceImage(for: role) }
+          )
+        }
+
+        FieldLabel("首页文字位置")
+        Picker("首页文字位置", selection: draftBinding(\.safeArea)) {
+          ForEach(ThemeSafeArea.allCases) { Text($0.title).tag($0) }
+        }
+        .labelsHidden()
+
+        FieldLabel("任务页背景方式")
+        Picker("任务页背景方式", selection: draftBinding(\.taskMode)) {
+          ForEach(ThemeTaskMode.allCases) { Text($0.title).tag($0) }
+        }
+        .labelsHidden()
+
+        if level == .advanced {
+          Divider()
+          Toggle("单独调整\(selectedRole.title)", isOn: artworkOverrideBinding)
+          if selectedArtwork.effects != nil {
+            StudioSlider(title: "透明度", value: artworkEffectBinding(\.opacity), range: 0...1, step: 0.05, format: .percent)
+            StudioSlider(title: "亮度", value: artworkEffectBinding(\.brightness), range: 0.5...1.5, step: 0.05, format: .percent)
+            StudioSlider(title: "饱和度", value: artworkEffectBinding(\.saturation), range: 0...2, step: 0.05, format: .percent)
+            StudioSlider(title: "柔焦", value: artworkEffectBinding(\.blur), range: 0...16, step: 1, format: .points)
+            StudioSlider(title: "遮罩", value: artworkEffectBinding(\.scrim), range: 0...0.85, step: 0.05, format: .percent)
+          }
+        }
+      }
+      .padding(.top, 4)
+    } label: {
+      Label("画面", systemImage: "photo.on.rectangle.angled")
+    }
+  }
+
+  private var paletteSettings: some View {
+    GroupBox {
+      VStack(alignment: .leading, spacing: 10) {
+        Picker("配色方式", selection: paletteModeBinding) {
+          ForEach(ThemePaletteMode.allCases) { Text($0.title).tag($0) }
+        }
+        .pickerStyle(.segmented)
+        .labelsHidden()
+
+        if draft.palette.mode == .automatic {
+          SettingHelpText(text: "应用时从图片提取配色；不会上传图片。")
+        } else {
+          HStack(spacing: 8) {
+            ForEach(ThemePalettePreset.allCases) { preset in
+              Button {
+                applyPalettePreset(preset)
+              } label: {
+                VStack(spacing: 4) {
+                  Circle()
+                    .fill(Color(themeHex: preset.colors(for: draft.appearance).accent))
+                    .frame(width: 22, height: 22)
+                  Text(preset.title).font(.caption2)
+                }
+              }
+              .buttonStyle(.plain)
+              .help("使用\(preset.title)色板")
+            }
+          }
+
+          ThemeColorControl(title: "主色", value: colorBinding(\.accent))
+          ThemeColorControl(title: "辅助色", value: colorBinding(\.secondary))
+          ThemeColorControl(title: "点缀色", value: colorBinding(\.highlight))
+
+          if level == .advanced {
+            ThemeColorControl(title: "背景", value: colorBinding(\.background))
+            ThemeColorControl(title: "面板", value: colorBinding(\.panel))
+            ThemeColorControl(title: "次级面板", value: colorBinding(\.panelAlt))
+            ThemeColorControl(title: "主色高光", value: colorBinding(\.accentAlt))
+            ThemeColorControl(title: "文字", value: colorBinding(\.text))
+            ThemeColorControl(title: "次要文字", value: colorBinding(\.muted))
+            ThemeColorControl(title: "边线", value: colorBinding(\.line))
+          }
+
+          if !contrastAssessment.passes {
+            HStack(spacing: 8) {
+              Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+              Text("文字对比度仅 \(contrastAssessment.minimumRatio, specifier: "%.1f"):1")
+                .font(.caption)
+              Spacer()
+              Button("一键修复", action: repairContrast)
+                .controlSize(.small)
+            }
+          }
+        }
+      }
+      .padding(.top, 4)
+    } label: {
+      Label("配色", systemImage: "eyedropper.halffull")
+    }
+  }
+
+  private var surfaceSettings: some View {
+    GroupBox {
+      VStack(alignment: .leading, spacing: 10) {
+        Picker("效果预设", selection: effectsPresetBinding) {
+          ForEach(ThemeEffectsPreset.allCases) { Text($0.title).tag(Optional($0)) }
+          Text("自定义").tag(Optional<ThemeEffectsPreset>.none)
+        }
+        .pickerStyle(.segmented)
+        .labelsHidden()
+
+        if level == .advanced {
+          Picker("材质", selection: effectBinding(\.surface.material)) {
+            ForEach(ThemeSurfaceMaterial.allCases) { Text($0.title).tag($0) }
+          }
+          .pickerStyle(.segmented)
+          StudioSlider(title: "面板透明", value: effectBinding(\.surface.opacity), range: 0.35...1, step: 0.05, format: .percent)
+          StudioSlider(title: "玻璃模糊", value: effectBinding(\.surface.blur), range: 0...30, step: 1, format: .points)
+          StudioSlider(title: "边框", value: effectBinding(\.surface.border), range: 0...1, step: 0.05, format: .percent)
+          StudioSlider(title: "圆角", value: effectBinding(\.surface.cornerRadius), range: 8...20, step: 1, format: .points)
+          StudioSlider(title: "阴影", value: effectBinding(\.surface.shadow), range: 0...1, step: 0.05, format: .percent)
+        } else {
+          SettingHelpText(text: selectedEffectsPreset == .classic ? "保持当前 Paletide 视觉。" : "预设会统一调整面板、光效和画面质感。")
+        }
+      }
+      .padding(.top, 4)
+    } label: {
+      Label("质感", systemImage: "square.3.layers.3d")
+    }
+  }
+
+  private var motionSettings: some View {
+    GroupBox {
+      VStack(alignment: .leading, spacing: 10) {
+        FieldLabel("动效")
+        Picker("动效", selection: effectBinding(\.motion.mode)) {
+          ForEach(ThemeMotionMode.allCases) { Text($0.title).tag($0) }
+        }
+        .pickerStyle(.segmented)
+        .labelsHidden()
+        if activeEffects.motion.mode != .off {
+          StudioSlider(title: "动效强度", value: effectBinding(\.motion.intensity), range: 0...1, step: 0.05, format: .percent)
+        }
+
+        FieldLabel("光效")
+        Picker("光效", selection: effectBinding(\.glow.mode)) {
+          ForEach(ThemeGlowMode.allCases) { Text($0.title).tag($0) }
+        }
+        .pickerStyle(.segmented)
+        .labelsHidden()
+        if level == .advanced && activeEffects.glow.mode != .off {
+          StudioSlider(title: "光效强度", value: effectBinding(\.glow.intensity), range: 0...1, step: 0.05, format: .percent)
+        }
+      }
+      .padding(.top, 4)
+    } label: {
+      Label("动效", systemImage: "sparkles")
+    }
+  }
+
+  private var previewColumn: some View {
+    VStack(alignment: .leading, spacing: 11) {
+      HStack(spacing: 12) {
+        Picker("预览页面", selection: $previewPage) {
+          ForEach(ThemePreviewPage.allCases) { Label($0.title, systemImage: $0.symbol).tag($0) }
+        }
+        .pickerStyle(.segmented)
+        .labelsHidden()
+        .frame(width: 320)
+
+        Picker("预览外观", selection: $previewAppearance) {
+          Text("浅色").tag(ThemeAppearance.light)
+          Text("深色").tag(ThemeAppearance.dark)
+        }
+        .pickerStyle(.segmented)
+        .labelsHidden()
+        .frame(width: 150)
+        Spacer()
+        Label("实时预览", systemImage: "eye")
+          .font(.caption)
+          .foregroundStyle(.secondary)
+      }
+
+      ThemeImportPreview(
+        artworks: previewArtworks,
+        page: previewPage,
+        appearance: previewAppearance,
+        safeArea: draft.safeArea,
+        taskMode: draft.taskMode,
+        palette: draft.palette,
+        effects: draft.effects
+      )
+      .aspectRatio(16.0 / 9.0, contentMode: .fit)
+      .frame(maxWidth: .infinity, maxHeight: 270)
+      .animation(.easeInOut(duration: 0.16), value: previewPage)
+
+      Divider()
+
+      HStack(alignment: .firstTextBaseline) {
+        VStack(alignment: .leading, spacing: 2) {
+          Text(selectedRole.title).font(.system(size: 14, weight: .semibold))
+          Text(selectedRole.detail).font(.caption).foregroundStyle(.secondary)
+        }
+        Spacer()
+        Toggle("自动焦点", isOn: automaticFocusBinding)
+          .toggleStyle(.switch)
+          .controlSize(.small)
+        Button("居中", action: centerSelectedArtwork)
+          .controlSize(.small)
+      }
+
+      ThemeCropEditor(
+        image: previewAsset(for: selectedRole)?.image,
+        focus: effectiveFocus(for: selectedRole),
+        zoom: selectedArtwork.zoom,
+        accessibilityName: selectedRole.title,
+        onFocusChanged: updateSelectedFocus
+      )
+      .aspectRatio(selectedRole.previewAspectRatio, contentMode: .fit)
+      .frame(maxWidth: .infinity, maxHeight: 130)
+
+      HStack(spacing: 8) {
+        Label("拖动调整位置", systemImage: "hand.draw")
+        Spacer()
+        Text("缩放")
+        Button { adjustSelectedZoom(by: -0.1) } label: { Image(systemName: "minus") }
+          .buttonStyle(.borderless)
+          .disabled(selectedArtwork.zoom <= 1)
+        Slider(value: zoomBinding, in: 1...3, step: 0.05)
+          .frame(width: 180)
+        Button { adjustSelectedZoom(by: 0.1) } label: { Image(systemName: "plus") }
+          .buttonStyle(.borderless)
+          .disabled(selectedArtwork.zoom >= 3)
+        Text("\(Int((selectedArtwork.zoom * 100).rounded()))%")
+          .monospacedDigit()
+          .frame(width: 46, alignment: .trailing)
+      }
+      .font(.caption)
+      .foregroundStyle(.secondary)
+      Spacer(minLength: 0)
+    }
+    .padding(18)
+  }
+
+  private var footer: some View {
+    HStack {
+      Button("取消") {
+        model.cancelThemeEditor()
+        dismiss()
+      }
+      .keyboardShortcut(.cancelAction)
+      .disabled(model.isBusy)
+      Label("请仅使用你有权使用的图片", systemImage: "checkmark.shield")
+        .font(.caption)
+        .foregroundStyle(.secondary)
+      Spacer()
+      Button("仅保存") { save(apply: false) }
+        .disabled(!canSave || model.isBusy)
+      Button {
+        save(apply: true)
+      } label: {
+        Label("保存并应用", systemImage: "checkmark")
+      }
+      .buttonStyle(.borderedProminent)
+      .keyboardShortcut(.defaultAction)
+      .disabled(!canSave || model.isBusy)
+    }
+    .padding(.horizontal, 16)
+    .frame(height: 58)
+  }
+
+  private var previewLoadKey: String {
+    ThemeArtworkRole.allCases.map { draft.artworks.artwork(for: $0).imageURL.path }.joined(separator: "|")
+  }
+
+  private var selectedArtwork: ThemeArtworkDraft { draft.artworks.artwork(for: selectedRole) }
+  private var activeEffects: ThemeEffects { draft.effects ?? .legacy }
+  private var contrastAssessment: ThemeContrastAssessment {
+    ThemeContrastAssessment(colors: draft.palette.colors)
+  }
+  private var canSave: Bool {
+    !draft.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+      && draft.artworks.all.allSatisfy { FileManager.default.isReadableFile(atPath: $0.imageURL.path) }
+      && ThemeArtworkRole.allCases.allSatisfy {
+        !draft.artworks.artwork(for: $0).automaticFocus || previewAsset(for: $0) != nil
+      }
+  }
+
+  private var previewArtworks: [ThemeArtworkRole: ThemeArtworkPreview] {
+    Dictionary(uniqueKeysWithValues: ThemeArtworkRole.allCases.map { role in
+      let artwork = draft.artworks.artwork(for: role)
+      let asset = previewAsset(for: role)
+      let ratio: Double
+      if let size = asset?.image.size, size.width > 0, size.height > 0 {
+        ratio = Double(size.width / size.height)
+      } else {
+        ratio = role.previewAspectRatio
+      }
+      return (role, ThemeArtworkPreview(
+        image: asset?.image,
+        analysis: asset?.analysis,
+        focus: effectiveFocus(for: role),
+        aspectRatio: ratio,
+        zoom: artwork.zoom,
+        effects: artwork.effects
+      ))
+    })
+  }
+
+  private var automaticFocusBinding: Binding<Bool> {
+    Binding(
+      get: { selectedArtwork.automaticFocus },
+      set: { enabled in
+        updateDraft { next in
+          var artwork = next.artworks.artwork(for: selectedRole)
+          if !enabled && artwork.automaticFocus {
+            let focus = effectiveFocus(for: selectedRole)
+            artwork.focusX = focus.x
+            artwork.focusY = focus.y
+          }
+          artwork.automaticFocus = enabled
+          next.artworks.set(artwork, for: selectedRole)
+        }
+      }
+    )
+  }
+
+  private var zoomBinding: Binding<Double> {
+    Binding(get: { selectedArtwork.zoom }, set: { setSelectedZoom($0) })
+  }
+
+  private var paletteModeBinding: Binding<ThemePaletteMode> {
+    Binding(
+      get: { draft.palette.mode },
+      set: { mode in
+        updateDraft { next in
+          if mode == .custom, next.palette.mode == .automatic {
+            next.palette.colors = ThemeAdaptivePalette.colors(
+              sample: previewAsset(for: .homeBackground)?.analysis.accentRGB,
+              appearance: previewAppearance
+            )
+          }
+          next.palette.mode = mode
+          next.palette.persistenceMode = mode == .automatic ? .auto : .custom
+        }
+      }
+    )
+  }
+
+  private var effectsPresetBinding: Binding<ThemeEffectsPreset?> {
+    Binding(
+      get: { selectedEffectsPreset },
+      set: { preset in
+        selectedEffectsPreset = preset
+        guard let preset else { return }
+        updateDraft { next in
+          next.effects = preset.effects
+          next.effectsMode = preset == .classic ? .classic : .custom
+          if preset == .classic {
+            for role in ThemeArtworkRole.allCases {
+              var artwork = next.artworks.artwork(for: role)
+              artwork.effects = nil
+              next.artworks.set(artwork, for: role)
+            }
+          }
+        }
+      }
+    )
+  }
+
+  private var artworkOverrideBinding: Binding<Bool> {
+    Binding(
+      get: { selectedArtwork.effects != nil },
+      set: { enabled in
+        selectedEffectsPreset = nil
+        updateDraft { next in
+          next.effectsMode = .custom
+          next.effects = next.effects ?? .legacy
+          var artwork = next.artworks.artwork(for: selectedRole)
+          artwork.effects = enabled ? activeEffects.artwork : nil
+          next.artworks.set(artwork, for: selectedRole)
+        }
+      }
+    )
+  }
+
+  private func draftBinding<Value>(_ keyPath: WritableKeyPath<ThemeEditorDraft, Value>) -> Binding<Value> {
+    Binding(
+      get: { draft[keyPath: keyPath] },
+      set: { value in updateDraft { $0[keyPath: keyPath] = value } }
+    )
+  }
+
+  private func colorBinding(_ keyPath: WritableKeyPath<ThemeColors, String>) -> Binding<String> {
+    Binding(
+      get: { draft.palette.colors[keyPath: keyPath] },
+      set: { value in
+        updateDraft {
+          $0.palette.mode = .custom
+          $0.palette.persistenceMode = .custom
+          $0.palette.colors[keyPath: keyPath] = ThemeColorCodec.hex(value) ?? value
+        }
+      }
+    )
+  }
+
+  private func effectBinding<Value>(_ keyPath: WritableKeyPath<ThemeEffects, Value>) -> Binding<Value> {
+    Binding(
+      get: { activeEffects[keyPath: keyPath] },
+      set: { value in
+        selectedEffectsPreset = nil
+        updateDraft {
+          var effects = $0.effects ?? .legacy
+          effects[keyPath: keyPath] = value
+          $0.effects = effects.normalized
+          $0.effectsMode = .custom
+        }
+      }
+    )
+  }
+
+  private func artworkEffectBinding(
+    _ keyPath: WritableKeyPath<ThemeArtworkEffects, Double>
+  ) -> Binding<Double> {
+    Binding(
+      get: { (selectedArtwork.effects ?? activeEffects.artwork)[keyPath: keyPath] },
+      set: { value in
+        selectedEffectsPreset = nil
+        updateDraft { next in
+          next.effectsMode = .custom
+          next.effects = next.effects ?? .legacy
+          var artwork = next.artworks.artwork(for: selectedRole)
+          var effects = artwork.effects ?? activeEffects.artwork
+          effects[keyPath: keyPath] = value
+          artwork.effects = effects.normalized
+          next.artworks.set(artwork, for: selectedRole)
+        }
+      }
+    )
+  }
+
+  private func updateDraft(_ mutation: (inout ThemeEditorDraft) -> Void) {
+    var next = draft
+    mutation(&next)
+    guard next != draft else { return }
+    undoStack.append(draft)
+    if undoStack.count > 50 { undoStack.removeFirst(undoStack.count - 50) }
+    redoStack.removeAll()
+    draft = next
+  }
+
+  private func undo() {
+    guard let previous = undoStack.popLast() else { return }
+    redoStack.append(draft)
+    draft = previous
+    syncEffectsPreset()
+  }
+
+  private func redo() {
+    guard let next = redoStack.popLast() else { return }
+    undoStack.append(draft)
+    draft = next
+    syncEffectsPreset()
+  }
+
+  private func restoreBaseline() {
+    guard draft != baselineDraft else { return }
+    undoStack.append(draft)
+    redoStack.removeAll()
+    draft = baselineDraft
+    syncEffectsPreset()
+  }
+
+  private func select(_ role: ThemeArtworkRole) {
+    selectedRole = role
+    previewPage = role == .taskBackground ? .task : .home
+  }
+
+  private func replaceImage(for role: ThemeArtworkRole) {
+    guard let url = model.selectThemeImage(
+      title: "选择\(role.title)",
+      purpose: "标准主题「\(role.title)」"
+    ) else { return }
+    updateDraft { next in
+      let existing = next.artworks.artwork(for: role)
+      next.artworks.set(
+        ThemeArtworkDraft(role: role, imageURL: url, effects: existing.effects),
+        for: role
+      )
+    }
+    select(role)
+  }
+
+  private func effectiveFocus(for role: ThemeArtworkRole) -> ThemePreviewFocus {
+    let artwork = draft.artworks.artwork(for: role)
+    let asset = previewAsset(for: role)
+    return artwork.effectiveFocus(analyzedFocus: asset.map {
+      ThemePreviewFocus(x: $0.analysis.focusX, y: $0.analysis.focusY)
+    })
+  }
+
+  private func previewAsset(for role: ThemeArtworkRole) -> ThemeImagePreviewAsset? {
+    let loaded = loadedAssets[role]
+    return loaded?.url == draft.artworks.artwork(for: role).imageURL ? loaded?.asset : nil
+  }
+
+  private func centerSelectedArtwork() {
+    updateDraft { next in
+      var artwork = next.artworks.artwork(for: selectedRole)
+      artwork.automaticFocus = false
+      artwork.focusX = 0.5
+      artwork.focusY = 0.5
+      next.artworks.set(artwork, for: selectedRole)
+    }
+  }
+
+  private func updateSelectedFocus(_ focus: ThemePreviewFocus) {
+    updateDraft { next in
+      var artwork = next.artworks.artwork(for: selectedRole)
+      artwork.automaticFocus = false
+      artwork.focusX = ThemeCropMath.clamp(focus.x)
+      artwork.focusY = ThemeCropMath.clamp(focus.y)
+      next.artworks.set(artwork, for: selectedRole)
+    }
+  }
+
+  private func adjustSelectedZoom(by delta: Double) { setSelectedZoom(selectedArtwork.zoom + delta) }
+
+  private func setSelectedZoom(_ zoom: Double) {
+    updateDraft { next in
+      var artwork = next.artworks.artwork(for: selectedRole)
+      artwork.zoom = ThemeArtworkZoom.clamp(zoom)
+      next.artworks.set(artwork, for: selectedRole)
+    }
+  }
+
+  private func applyPalettePreset(_ preset: ThemePalettePreset) {
+    updateDraft {
+      $0.palette.mode = .custom
+      $0.palette.persistenceMode = .custom
+      $0.palette.colors = preset.colors(for: $0.appearance)
+    }
+  }
+
+  private func repairContrast() {
+    updateDraft { next in
+      let text = ThemeColorCodec.accessibleTextColor(
+        for: [next.palette.colors.background, next.palette.colors.panel]
+      )
+      next.palette.colors.text = text
+      next.palette.colors.muted = text
+      next.palette.persistenceMode = .custom
+    }
+  }
+
+  private func syncEffectsPreset() {
+    if draft.effectsMode == .classic {
+      selectedEffectsPreset = .classic
+    } else {
+      selectedEffectsPreset = ThemeEffectsPreset.allCases.first { $0.effects == draft.effects }
+    }
+  }
+
+  private func save(apply: Bool) {
+    let analyzed = Dictionary(uniqueKeysWithValues: ThemeArtworkRole.allCases.compactMap { role in
+      previewAsset(for: role).map {
+        (role, ThemePreviewFocus(x: $0.analysis.focusX, y: $0.analysis.focusY))
+      }
+    })
+    let resolved = draft.resolvingAutomaticFocus(analyzed)
+    Task { await model.saveThemeEditor(draft: resolved, origin: session.origin, apply: apply) }
+  }
+
+  private func loadCurrentPreviews() async {
+    for role in ThemeArtworkRole.allCases {
+      let url = draft.artworks.artwork(for: role).imageURL
+      if loadedAssets[role]?.url == url { continue }
+      guard let asset = await loadThemeImagePreviewAsset(at: url),
+        draft.artworks.artwork(for: role).imageURL == url
+      else { continue }
+      loadedAssets[role] = ThemeStudioLoadedAsset(url: url, asset: asset)
+    }
+  }
+}
+
+private struct ThemeStudioArtworkRow: View {
+  let artwork: ThemeArtworkDraft
+  let asset: ThemeImagePreviewAsset?
+  let focus: ThemePreviewFocus
+  let isSelected: Bool
+  let onSelect: () -> Void
+  let onReplace: () -> Void
+
+  var body: some View {
+    HStack(spacing: 8) {
+      Button(action: onSelect) {
+        HStack(spacing: 9) {
+          ZStack {
+            Color(nsColor: .underPageBackgroundColor)
+            if let image = asset?.image {
+              ThemePreviewArtwork(image: image, focus: focus, zoom: artwork.zoom)
+            } else {
+              ProgressView().controlSize(.mini)
+            }
+          }
+          .frame(width: 70, height: 44)
+          .clipShape(RoundedRectangle(cornerRadius: 4))
+          VStack(alignment: .leading, spacing: 3) {
+            Label(artwork.role.title, systemImage: artwork.role.symbol)
+              .font(.caption.weight(.semibold))
+              .lineLimit(1)
+            Text(artwork.imageURL.lastPathComponent)
+              .font(.caption2)
+              .foregroundStyle(.secondary)
+              .lineLimit(1)
+          }
+          Spacer(minLength: 0)
+        }
+        .contentShape(Rectangle())
+      }
+      .buttonStyle(.plain)
+      Button(action: onReplace) { Image(systemName: "photo") }
+        .buttonStyle(.borderless)
+        .help("更换\(artwork.role.title)")
+    }
+    .padding(8)
+    .background(isSelected ? brandColor.opacity(0.10) : Color.clear)
+    .overlay {
+      RoundedRectangle(cornerRadius: 5)
+        .stroke(isSelected ? brandColor.opacity(0.72) : Color(nsColor: .separatorColor))
+    }
+    .clipShape(RoundedRectangle(cornerRadius: 5))
+  }
+}
+
+private enum StudioSliderFormat {
+  case percent
+  case points
+}
+
+private struct StudioSlider: View {
+  let title: String
+  @Binding var value: Double
+  let range: ClosedRange<Double>
+  let step: Double
+  let format: StudioSliderFormat
+
+  var body: some View {
+    HStack(spacing: 8) {
+      Text(title).frame(width: 66, alignment: .leading)
+      Slider(value: $value, in: range, step: step)
+      Text(displayValue)
+        .monospacedDigit()
+        .frame(width: 48, alignment: .trailing)
+    }
+    .font(.caption)
+  }
+
+  private var displayValue: String {
+    switch format {
+    case .percent: return "\(Int((value * 100).rounded()))%"
+    case .points: return "\(Int(value.rounded()))"
+    }
+  }
+}
+
+private struct ThemeColorControl: View {
+  let title: String
+  @Binding var value: String
+
+  var body: some View {
+    HStack {
+      Text(title).font(.caption)
+      Spacer()
+      Text(value)
+        .font(.caption.monospaced())
+        .foregroundStyle(.secondary)
+      ColorPicker("选择\(title)", selection: colorBinding, supportsOpacity: false)
+        .labelsHidden()
+        .frame(width: 28)
+    }
+  }
+
+  private var colorBinding: Binding<Color> {
+    Binding(
+      get: { Color(themeHex: value) },
+      set: { value = $0.themeHexString }
+    )
+  }
+}
+
+private struct ThemeStudioSparkles: View {
+  let color: Color
+  let intensity: Double
+
+  var body: some View {
+    GeometryReader { geometry in
+      ForEach(0..<8, id: \.self) { index in
+        Circle()
+          .fill(color.opacity(intensity * 0.63))
+          .frame(width: CGFloat(2 + index % 3), height: CGFloat(2 + index % 3))
+          .position(
+            x: geometry.size.width * CGFloat(0.24 + Double((index * 37) % 68) / 100),
+            y: geometry.size.height * CGFloat(0.12 + Double((index * 23) % 70) / 100)
+          )
+          .shadow(color: color.opacity(intensity * 0.8), radius: 4)
+      }
+    }
+    .allowsHitTesting(false)
+    .accessibilityHidden(true)
+  }
+}
+
+private extension Color {
+  init(themeHex: String) {
+    let components = ThemeColorCodec.components(themeHex) ?? (red: 0.5, green: 0.5, blue: 0.5)
+    self.init(red: components.red, green: components.green, blue: components.blue)
+  }
+
+  var themeHexString: String {
+    guard let color = NSColor(self).usingColorSpace(.sRGB) else { return "#808080" }
+    return String(
+      format: "#%02X%02X%02X",
+      Int((color.redComponent * 255).rounded()),
+      Int((color.greenComponent * 255).rounded()),
+      Int((color.blueComponent * 255).rounded())
+    )
+  }
+}
+
 private struct ImportThemeSheet: View {
   @EnvironmentObject private var model: AppModel
   @Environment(\.dismiss) private var dismiss
@@ -1900,7 +2969,7 @@ private struct ImportThemeSheet: View {
   @State private var taskMode: ThemeTaskMode = .auto
   @State private var previewPage: ThemePreviewPage = .home
   @State private var selectedRole: ThemeArtworkRole = .homeHero
-  @State private var artworkDrafts: [ThemeArtworkRole: ThemeArtworkDraft]
+  @State private var artworkDrafts: [ThemeArtworkRole: LegacyThemeArtworkDraft]
 
   init(selection: ImportSelection) {
     self.selection = selection
@@ -1908,7 +2977,7 @@ private struct ImportThemeSheet: View {
     _name = State(initialValue: suggested.isEmpty ? "我的主题" : suggested)
     _artworkDrafts = State(initialValue: Dictionary(uniqueKeysWithValues:
       ThemeArtworkRole.allCases.map { role in
-        (role, ThemeArtworkDraft(role: role, imageURL: selection.imageURL))
+        (role, LegacyThemeArtworkDraft(role: role, imageURL: selection.imageURL))
       }
     ))
   }
@@ -2141,7 +3210,7 @@ private struct ImportThemeSheet: View {
     .frame(height: 58)
   }
 
-  private var selectedDraft: ThemeArtworkDraft? { artworkDrafts[selectedRole] }
+  private var selectedDraft: LegacyThemeArtworkDraft? { artworkDrafts[selectedRole] }
 
   private var previewArtworks: [ThemeArtworkRole: ThemeArtworkPreview] {
     Dictionary(uniqueKeysWithValues: artworkDrafts.map { role, draft in
@@ -2150,7 +3219,8 @@ private struct ImportThemeSheet: View {
         analysis: draft.previewAsset?.analysis,
         focus: draft.effectiveFocus,
         aspectRatio: draft.aspectRatio,
-        zoom: draft.zoom
+        zoom: draft.zoom,
+        effects: nil
       ))
     })
   }
@@ -2227,8 +3297,11 @@ private struct ImportThemeSheet: View {
   }
 
   private func replaceImage(for role: ThemeArtworkRole) {
-    guard let url = model.selectThemeImage(title: "选择\(role.title)") else { return }
-    artworkDrafts[role] = ThemeArtworkDraft(role: role, imageURL: url)
+    guard let url = model.selectThemeImage(
+      title: "选择\(role.title)",
+      purpose: "标准主题「\(role.title)」"
+    ) else { return }
+    artworkDrafts[role] = LegacyThemeArtworkDraft(role: role, imageURL: url)
     select(role)
     Task { await loadPreview(for: role, at: url) }
   }

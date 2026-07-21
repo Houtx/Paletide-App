@@ -128,6 +128,179 @@ struct ThemeArtworkModelTest {
     precondition(ThemeArtworkZoom.clamp(2.25) == 2.25)
     precondition(ThemeArtworkZoom.clamp(4) == 3)
     precondition(ThemeArtworkZoom.clamp(.nan) == 1)
+
+    let partialStudio = try decoder.decode(ThemeMetadata.self, from: Data("""
+      {
+        "schemaVersion": 1,
+        "id": "partial-studio",
+        "name": "Partial Studio",
+        "image": "background.jpg",
+        "appearance": "dark",
+        "colors": {
+          "accent": "#abc",
+          "line": "rgba(12, 34, 56, .25)"
+        },
+        "effects": {
+          "surface": { "opacity": 0.64 },
+          "motion": { "mode": "subtle" }
+        },
+        "artworks": {
+          "homeHero": {
+            "image": "background.jpg",
+            "effects": { "opacity": 0.7 }
+          }
+        }
+      }
+      """.utf8))
+    let partialColors = try XCTUnwrap(partialStudio.colors).resolved(for: .dark)
+    precondition(partialColors.accent == "#AABBCC")
+    precondition(partialColors.line == "#0C2238")
+    precondition(partialColors.panel == ThemeColors.defaults(for: .dark).panel)
+    precondition(partialStudio.effects?.surface.opacity == 0.64)
+    precondition(partialStudio.effects?.surface.material == .glass)
+    precondition(partialStudio.effects?.motion.mode == .subtle)
+    precondition(partialStudio.effects?.motion.intensity == 0.5)
+    precondition(partialStudio.artwork(for: .homeHero).effects?.opacity == 0.7)
+    precondition(partialStudio.artwork(for: .homeHero).effects?.brightness == nil)
+    precondition(
+      partialStudio.artwork(for: .homeHero).effects?
+        .resolved(fallback: partialStudio.effects?.artwork ?? .legacy).brightness == 1
+    )
+
+    let bounded = ThemeArtworkEffects(
+      opacity: 5,
+      brightness: .nan,
+      saturation: -1,
+      blur: 99,
+      scrim: .infinity
+    ).normalized
+    precondition(bounded.opacity == 1)
+    precondition(bounded.brightness == 1)
+    precondition(bounded.saturation == 0)
+    precondition(bounded.blur == 16)
+    precondition(bounded.scrim == 0)
+    precondition(ThemeEffectsPreset.classic.effects == nil)
+
+    var editor = ThemeEditorDraft.newTheme(
+      imageURL: root.appendingPathComponent("studio.jpg"),
+      suggestedName: "主题工作室"
+    )
+    let analyzed: [ThemeArtworkRole: ThemePreviewFocus] = [
+      .homeHero: ThemePreviewFocus(x: 0.81, y: 0.27),
+      .homeBackground: ThemePreviewFocus(x: 0.62, y: 0.44),
+      .taskBackground: ThemePreviewFocus(x: 0.35, y: 0.71),
+    ]
+    let focused = editor.resolvingAutomaticFocus(analyzed)
+    precondition(focused.artworks.homeHero.focusX == 0.81)
+    precondition(focused.artworks.homeHero.focusY == 0.27)
+    precondition(focused.artworks.taskBackground.focusY == 0.71)
+
+    editor.effects = nil
+    editor.effectsMode = .classic
+    editor.palette = .automatic(for: .light)
+    let createRequest = ThemeOptionsRequest(origin: .create, draft: editor, apply: false)
+    let createJSON = try JSONSerialization.jsonObject(
+      with: JSONEncoder().encode(createRequest)
+    ) as! [String: Any]
+    precondition(createJSON["schemaVersion"] as? Int == 1)
+    precondition(createJSON["operation"] as? String == "create")
+    precondition(createJSON["libraryID"] == nil)
+    precondition(createJSON["apply"] as? Bool == false)
+    precondition(createJSON["colors"] == nil)
+    precondition(createJSON["effects"] == nil)
+    precondition(createJSON["colorsMode"] as? String == "auto")
+    precondition(createJSON["effectsMode"] as? String == "classic")
+
+    editor.palette = ThemePalette(
+      mode: .custom,
+      colors: partialColors,
+      persistenceMode: .custom
+    )
+    editor.effects = ThemeEffectsPreset.neon.effects
+    editor.effectsMode = .custom
+    let duplicateRequest = ThemeOptionsRequest(
+      origin: .duplicate(sourceLibraryID: "custom-source"),
+      draft: editor.resolvingAutomaticFocus(analyzed),
+      apply: true
+    )
+    let duplicateJSON = try JSONSerialization.jsonObject(
+      with: JSONEncoder().encode(duplicateRequest)
+    ) as! [String: Any]
+    precondition(duplicateJSON["operation"] as? String == "duplicate")
+    precondition(duplicateJSON["libraryID"] as? String == "custom-source")
+    precondition(duplicateJSON["colorsMode"] as? String == "custom")
+    precondition(duplicateJSON["effectsMode"] as? String == "custom")
+    precondition((duplicateJSON["colors"] as? [String: Any])?.count == 10)
+    precondition((duplicateJSON["effects"] as? [String: Any])?["motion"] != nil)
+    let requestArtworks = duplicateJSON["artworks"] as! [String: [String: Any]]
+    precondition(requestArtworks["homeHero"]?["focusX"] as? Double == 0.81)
+    precondition(requestArtworks["homeHero"]?["image"] as? String == "/tmp/paletide-artwork-test/studio.jpg")
+
+    var inherited = editor
+    inherited.palette.persistenceMode = .inherit
+    inherited.palette.sourceColors = partialStudio.colors
+    inherited.effectsMode = .inherit
+    inherited.artworks.homeHero.effects = .legacy
+    let updateJSON = try JSONSerialization.jsonObject(
+      with: JSONEncoder().encode(ThemeOptionsRequest(
+        origin: .edit(libraryID: "custom-existing"),
+        draft: inherited,
+        apply: false
+      ))
+    ) as! [String: Any]
+    precondition(updateJSON["colorsMode"] as? String == "inherit")
+    precondition(updateJSON["effectsMode"] as? String == "inherit")
+    precondition(updateJSON["colors"] == nil)
+    precondition(updateJSON["effects"] == nil)
+    let inheritedArtworks = updateJSON["artworks"] as! [String: [String: Any]]
+    precondition(inheritedArtworks["homeHero"]?["effects"] == nil)
+
+    let presetCreateJSON = try JSONSerialization.jsonObject(
+      with: JSONEncoder().encode(ThemeOptionsRequest(
+        origin: .duplicate(sourceLibraryID: "preset-romantic-rose"),
+        draft: inherited,
+        apply: false
+      ))
+    ) as! [String: Any]
+    precondition(presetCreateJSON["operation"] as? String == "create")
+    precondition(presetCreateJSON["libraryID"] == nil)
+    precondition(presetCreateJSON["colorsMode"] as? String == "inherit")
+    let rawPresetColors = presetCreateJSON["colors"] as! [String: Any]
+    precondition(rawPresetColors.count == 2)
+    precondition(rawPresetColors["accent"] as? String == "#abc")
+    precondition(rawPresetColors["line"] as? String == "rgba(12, 34, 56, .25)")
+    let presetArtworks = presetCreateJSON["artworks"] as! [String: [String: Any]]
+    precondition(presetArtworks["homeHero"]?["effects"] != nil)
+
+    let contrast = ThemeContrastAssessment(colors: ThemeColors.defaults(for: .light))
+    precondition(contrast.passes)
+
+    let originalDate = Date(timeIntervalSince1970: 100)
+    let saveBaseline = ThemeSaveBaseline(
+      libraryIDs: ["custom-existing"],
+      modifiedAtByLibraryID: ["custom-existing": originalDate]
+    )
+    precondition(saveBaseline.savedLibraryID(
+      after: ["custom-existing": originalDate],
+      origin: .edit(libraryID: "custom-existing")
+    ) == nil)
+    precondition(saveBaseline.savedLibraryID(
+      after: ["custom-existing": Date(timeIntervalSince1970: 101)],
+      origin: .edit(libraryID: "custom-existing")
+    ) == "custom-existing")
+    precondition(saveBaseline.savedLibraryID(
+      after: [
+        "custom-existing": originalDate,
+        "custom-newer": Date(timeIntervalSince1970: 103),
+        "custom-older": Date(timeIntervalSince1970: 102),
+      ],
+      origin: .create
+    ) == "custom-newer")
     print("PASS: three-slot theme metadata keeps legacy themes and per-role zoom compatible.")
+  }
+
+  private static func XCTUnwrap<T>(_ value: T?) throws -> T {
+    guard let value else { throw CocoaError(.coderValueNotFound) }
+    return value
   }
 }

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
 import vm from "node:vm";
@@ -14,6 +15,9 @@ for (const variable of [
   "--dream-skin-home-hero-art",
   "--dream-skin-home-background-art",
   "--dream-skin-task-background-art",
+  "--dream-skin-suggestion-cards-art",
+  "--dream-skin-composer-art",
+  "--dream-skin-sidebar-art",
   "--ds-home-hero-zoom",
   "--ds-home-background-zoom",
   "--ds-task-background-zoom",
@@ -26,6 +30,35 @@ for (const variable of [
     new RegExp(`removeProperty\\('${variable}'\\)`),
     `Fallback removal must clear ${variable}.`,
   );
+}
+for (const marker of [
+  "codex-dream-skin-effects",
+  "data-dream-effects",
+  "data-dream-surface-material",
+  "data-dream-glow",
+  "data-dream-motion",
+  "data-dream-effects-paused",
+  "data-dream-route",
+  "--ds-surface-opacity",
+  "--ds-glow-intensity",
+  "--ds-motion-intensity",
+  "--ds-home-hero-art-opacity",
+  "--ds-task-background-art-scrim",
+  "codex-dream-skin-home-header-badge",
+  "codex-dream-skin-composer-corner-decal",
+  "data-dream-composition",
+  "data-dream-composition-layout",
+  "data-dream-composition-degraded",
+  "data-dream-component-home-hero-material",
+  "data-dream-component-suggestion-cards-glow",
+  "--ds-composition-hero-height",
+  "--ds-composition-card-overlap",
+  "--ds-home-hero-surface-opacity",
+  "--ds-suggestion-cards-surface-radius",
+  "--ds-composer-glow-intensity",
+  "--ds-sidebar-surface-shadow",
+]) {
+  assert.ok(source.includes(marker), `Fallback removal must clear ${marker}.`);
 }
 
 function createFixture() {
@@ -232,6 +265,102 @@ try {
   assert.equal(linkedPayload.pass, true, "A symlinked injector entrypoint must execute normally.");
 } finally {
   await fs.rm(symlinkRoot, { recursive: true, force: true });
+}
+
+const v2Root = await fs.mkdtemp(path.join("/tmp", "paletide-injector-v2-"));
+try {
+  const fixture = path.resolve(here, "../assets/portal-hero.png");
+  const fixtureBytes = await fs.readFile(fixture);
+  const imageName = `art-${createHash("sha256").update(fixtureBytes).digest("hex")}.png`;
+  await fs.copyFile(fixture, path.join(v2Root, imageName));
+  const artwork = { image: imageName, focusX: 0.5, focusY: 0.5, zoom: 1 };
+  const variant = {
+    artworks: {
+      homeHero: artwork,
+      homeBackground: artwork,
+      suggestionCards: artwork,
+      composer: artwork,
+      sidebar: artwork,
+    },
+    decorations: {
+      homeHeaderBadge: { image: imageName, opacity: 0.8, motion: "float" },
+      composerCornerDecal: { image: imageName, motion: "pulse" },
+    },
+  };
+  const geometry = { x: 0.1, y: 0.1, width: 0.5, height: 0.5 };
+  await fs.writeFile(path.join(v2Root, "theme.json"), `${JSON.stringify({
+    schemaVersion: 2,
+    kind: "composition",
+    id: "custom-injector-v2",
+    name: "Injector v2",
+    image: imageName,
+    artworks: {
+      homeHero: artwork,
+      homeBackground: artwork,
+      taskBackground: artwork,
+    },
+    variants: { wide: variant, compact: variant },
+    components: {
+      layout: {
+        heroHeight: 380,
+        contentWidth: 1080,
+        outerMargin: 32,
+        cardGap: 16,
+        cardOverlap: 24,
+      },
+      homeHero: {},
+      suggestionCards: {},
+      composer: {},
+      sidebar: {},
+    },
+    composition: {
+      template: "neonStage",
+      layers: [{
+        id: "editable-source",
+        type: "image",
+        region: "homeHero",
+        asset: imageName,
+        background: true,
+        wide: geometry,
+        compact: geometry,
+      }],
+    },
+  })}\n`);
+  const checked = spawnSync(process.execPath, [
+    injectorPath,
+    "--check-payload",
+    "--theme-dir",
+    v2Root,
+  ], { encoding: "utf8", timeout: 10_000 });
+  assert.equal(checked.status, 0, checked.stderr || "v2 injector payload check failed.");
+  const result = JSON.parse(checked.stdout);
+  assert.equal(result.version, "2.0.0");
+  assert.equal(result.schemaVersion, 2);
+  assert.equal(result.kind, "composition");
+  assert.equal(result.variants.wide.decorations.homeHeaderBadge.motion, "float");
+  assert.equal(result.components.layout.heroHeight, 380);
+  assert.deepEqual(result.composition, { template: "neonStage" }, "editable source layers must not enter the renderer payload");
+  assert.equal(typeof result.artworkVariants.wide.roles.homeHero, "string");
+  assert.equal(typeof result.artworkVariants.wide.roles.suggestionCards, "string");
+  assert.equal(typeof result.artworkVariants.compact.roles.composer, "string");
+  assert.equal(typeof result.artworkVariants.compact.roles.sidebar, "string");
+  assert.equal(typeof result.artworkVariants.compact.decorations.composerCornerDecal, "string");
+  assert.equal(
+    result.artworkVariants.wide.roles.homeHero,
+    result.artworkVariants.compact.decorations.homeHeaderBadge,
+    "identical variant assets must share a payload key",
+  );
+  await fs.writeFile(path.join(v2Root, imageName), Buffer.from("tampered-v2-runtime"));
+  const tampered = spawnSync(process.execPath, [
+    injectorPath,
+    "--check-payload",
+    "--theme-dir",
+    v2Root,
+  ], { encoding: "utf8", timeout: 10_000 });
+  assert.notEqual(tampered.status, 0, "v2 injector must reject content-address mismatch");
+  assert.match(tampered.stderr, /content hash does not match/);
+} finally {
+  await fs.rm(v2Root, { recursive: true, force: true });
 }
 
 console.log("PASS: injection bootstrap and one-shot exit safeguards are intact.");

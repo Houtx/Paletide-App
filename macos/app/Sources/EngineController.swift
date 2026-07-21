@@ -190,6 +190,8 @@ final class EngineController {
     "scripts/license-lease.mjs",
     "scripts/stage-theme.mjs",
     "scripts/theme-config.mjs",
+    "scripts/theme-schema.mjs",
+    "scripts/theme-transaction.mjs",
     "scripts/write-theme.mjs",
     "assets/theme.json",
     "assets/renderer-inject.js",
@@ -205,6 +207,11 @@ final class EngineController {
 
   private let fileManager = FileManager.default
   private let decoder = JSONDecoder()
+  private let encoder: JSONEncoder = {
+    let encoder = JSONEncoder()
+    encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+    return encoder
+  }()
   private let commandRunner = CommandRunner()
 
   init(bundle: Bundle = .main) {
@@ -252,8 +259,34 @@ final class EngineController {
     }
   }
 
+  static func componentInstallationMatches(
+    bundledRoot: URL,
+    installedRoot: URL,
+    fileManager: FileManager = .default
+  ) -> Bool {
+    guard isCompleteComponentInstallation(at: bundledRoot, fileManager: fileManager),
+      isCompleteComponentInstallation(at: installedRoot, fileManager: fileManager)
+    else { return false }
+    let paths = Set(requiredComponentFiles + requiredExecutableScripts.map { "scripts/\($0)" })
+    return paths.allSatisfy { path in
+      let bundled = bundledRoot.appendingPathComponent(path)
+      let installed = installedRoot.appendingPathComponent(path)
+      guard let bundledData = try? Data(contentsOf: bundled, options: .mappedIfSafe),
+        let installedData = try? Data(contentsOf: installed, options: .mappedIfSafe)
+      else { return false }
+      return bundledData == installedData
+    }
+  }
+
   var needsInstallOrUpdate: Bool {
-    !isInstalled || bundledVersion.isEmpty || installedVersion != bundledVersion
+    !isInstalled
+      || bundledVersion.isEmpty
+      || installedVersion != bundledVersion
+      || !Self.componentInstallationMatches(
+        bundledRoot: bundledEngineURL,
+        installedRoot: installedEngineURL,
+        fileManager: fileManager
+      )
   }
 
   var codexApplicationURL: URL? {
@@ -388,6 +421,142 @@ final class EngineController {
       timeoutSeconds: 110
     )
     try requireSuccess(result, operation: "导入主题")
+  }
+
+  func saveTheme(
+    draft: ThemeEditorDraft,
+    origin: ThemeEditorOrigin,
+    apply: Bool
+  ) async throws {
+    let normalized = draft.normalized
+    guard !normalized.name.isEmpty else {
+      throw CocoaError(.validationMissingMandatoryProperty)
+    }
+    switch origin {
+    case .create:
+      break
+    case .edit(let libraryID):
+      try validateLibraryID(libraryID)
+      guard libraryID.hasPrefix("custom-") else {
+        throw CocoaError(.fileWriteNoPermission)
+      }
+    case .duplicate(let sourceLibraryID):
+      try validateLibraryID(sourceLibraryID)
+    }
+    for artwork in normalized.artworks.all {
+      guard artwork.imageURL.isFileURL,
+        artwork.imageURL.path.hasPrefix("/"),
+        fileManager.isReadableFile(atPath: artwork.imageURL.path)
+      else {
+        throw CocoaError(.fileReadNoSuchFile, userInfo: [NSFilePathErrorKey: artwork.imageURL.path])
+      }
+    }
+
+    let request = ThemeOptionsRequest(origin: origin, draft: normalized, apply: apply)
+    let requestURL = fileManager.temporaryDirectory
+      .appendingPathComponent("paletide-theme-options-\(UUID().uuidString).json")
+    defer { try? fileManager.removeItem(at: requestURL) }
+    let data = try encoder.encode(request)
+    try data.write(to: requestURL, options: [.atomic])
+    try fileManager.setAttributes([.posixPermissions: 0o600], ofItemAtPath: requestURL.path)
+
+    let script: URL
+    if apply {
+      script = installedScript("load-image-theme-macos.sh")
+    } else if let available = availableScript("load-image-theme-macos.sh") {
+      script = available
+    } else {
+      throw CocoaError(.fileNoSuchFile)
+    }
+    let result = try await commandRunner.run(
+      executableURL: URL(fileURLWithPath: "/bin/bash"),
+      arguments: [script.path, "--options-json", requestURL.path],
+      currentDirectoryURL: script.deletingLastPathComponent().deletingLastPathComponent(),
+      timeoutSeconds: 110
+    )
+    try requireSuccess(result, operation: apply ? "保存并应用主题" : "保存主题")
+  }
+
+  func saveCompositionTheme(
+    draft: ThemeCompositionDraft,
+    origin: ThemeEditorOrigin,
+    apply: Bool
+  ) async throws {
+    let normalized = draft.normalized
+    guard !normalized.name.isEmpty else {
+      throw CocoaError(.validationMissingMandatoryProperty)
+    }
+    switch origin {
+    case .create:
+      break
+    case .edit(let libraryID):
+      try validateLibraryID(libraryID)
+      guard libraryID.hasPrefix("custom-") else {
+        throw CocoaError(.fileWriteNoPermission)
+      }
+    case .duplicate(let sourceLibraryID):
+      try validateLibraryID(sourceLibraryID)
+    }
+    guard normalized.taskBackground.imageURL.isFileURL,
+      fileManager.isReadableFile(atPath: normalized.taskBackground.imageURL.path)
+    else {
+      throw CocoaError(
+        .fileReadNoSuchFile,
+        userInfo: [NSFilePathErrorKey: normalized.taskBackground.imageURL.path]
+      )
+    }
+    for layer in normalized.composition.layers where layer.type == .image {
+      guard let asset = layer.asset, asset.hasPrefix("/"),
+        fileManager.isReadableFile(atPath: asset)
+      else {
+        throw CocoaError(
+          .fileReadNoSuchFile,
+          userInfo: [NSFilePathErrorKey: layer.asset ?? ""]
+        )
+      }
+    }
+
+    let outputDirectoryURL = fileManager.temporaryDirectory
+      .appendingPathComponent("paletide-composition-\(UUID().uuidString)", isDirectory: true)
+    defer { try? fileManager.removeItem(at: outputDirectoryURL) }
+    let renderTask = Task.detached(priority: .userInitiated) {
+      try ThemeCompositionRenderer().render(
+        draft: normalized,
+        outputDirectoryURL: outputDirectoryURL,
+        cancellationCheck: { try Task.checkCancellation() }
+      )
+    }
+    let rendered = try await withTaskCancellationHandler {
+      try await renderTask.value
+    } onCancel: {
+      renderTask.cancel()
+    }
+    let request = ThemeCompositionOptionsRequest(
+      origin: origin,
+      draft: normalized,
+      rendered: rendered,
+      apply: apply
+    )
+    let requestURL = outputDirectoryURL.appendingPathComponent("request.json")
+    let data = try encoder.encode(request)
+    try data.write(to: requestURL, options: [.atomic])
+    try fileManager.setAttributes([.posixPermissions: 0o600], ofItemAtPath: requestURL.path)
+
+    let script: URL
+    if apply {
+      script = installedScript("load-image-theme-macos.sh")
+    } else if let available = availableScript("load-image-theme-macos.sh") {
+      script = available
+    } else {
+      throw CocoaError(.fileNoSuchFile)
+    }
+    let result = try await commandRunner.run(
+      executableURL: URL(fileURLWithPath: "/bin/bash"),
+      arguments: [script.path, "--options-json", requestURL.path],
+      currentDirectoryURL: script.deletingLastPathComponent().deletingLastPathComponent(),
+      timeoutSeconds: 180
+    )
+    try requireSuccess(result, operation: apply ? "保存并应用设计师主题" : "保存设计师主题")
   }
 
   func start() async throws {
@@ -529,27 +698,93 @@ final class EngineController {
   }
 
   private func loadTheme(directoryURL: URL) -> ThemeItem? {
-    guard (try? directoryURL.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true else { return nil }
+    let directoryValues = try? directoryURL.resourceValues(forKeys: [
+      .isDirectoryKey,
+      .isSymbolicLinkKey,
+    ])
+    guard directoryValues?.isDirectory == true, directoryValues?.isSymbolicLink != true else {
+      return nil
+    }
     let metadataURL = directoryURL.appendingPathComponent("theme.json")
-    guard let data = try? Data(contentsOf: metadataURL),
+    let metadataValues = try? metadataURL.resourceValues(forKeys: [
+      .isRegularFileKey,
+      .isSymbolicLinkKey,
+    ])
+    guard metadataValues?.isRegularFile == true, metadataValues?.isSymbolicLink != true,
+      let data = try? Data(contentsOf: metadataURL),
       let metadata = try? decoder.decode(ThemeMetadata.self, from: data),
-      metadata.schemaVersion == 1,
+      [1, 2].contains(metadata.schemaVersion),
+      (metadata.schemaVersion == 1 && metadata.kind == .standard
+        || metadata.schemaVersion == 2 && metadata.kind == .composition),
+      (metadata.schemaVersion == 1
+        || metadata.variants != nil && metadata.components != nil && metadata.composition != nil),
       metadata.image == URL(fileURLWithPath: metadata.image).lastPathComponent,
       !metadata.image.isEmpty
     else { return nil }
 
     let resolvedDirectory = directoryURL.resolvingSymlinksInPath().standardizedFileURL
-    func imageURL(named name: String) -> URL? {
-      guard !name.isEmpty, name == URL(fileURLWithPath: name).lastPathComponent else { return nil }
-      let candidate = directoryURL.appendingPathComponent(name)
-        .resolvingSymlinksInPath().standardizedFileURL
-      guard candidate.deletingLastPathComponent() == resolvedDirectory,
-        fileManager.fileExists(atPath: candidate.path)
+    func imageURL(named name: String, requireContentHash: Bool = false) -> URL? {
+      guard !name.isEmpty, name == URL(fileURLWithPath: name).lastPathComponent,
+        !requireContentHash || name.range(
+          of: #"^art-[0-9a-f]{64}\.(?:png|jpg|jpeg|webp)$"#,
+          options: .regularExpression
+        ) != nil
       else { return nil }
-      return candidate
+      let candidate = directoryURL.appendingPathComponent(name).standardizedFileURL
+      let values = try? candidate.resourceValues(forKeys: [
+        .isRegularFileKey,
+        .isSymbolicLinkKey,
+      ])
+      let resolved = candidate.resolvingSymlinksInPath().standardizedFileURL
+      guard values?.isRegularFile == true,
+        values?.isSymbolicLink != true,
+        resolved.deletingLastPathComponent() == resolvedDirectory
+      else { return nil }
+      return resolved
+    }
+
+    if metadata.schemaVersion == 2 {
+      guard let artworks = metadata.artworks,
+        let homeHero = artworks.homeHero,
+        let homeBackground = artworks.homeBackground,
+        let taskBackground = artworks.taskBackground,
+        let variants = metadata.variants,
+        let composition = metadata.composition,
+        metadata.image == homeBackground.image,
+        variants.wide.artworks.homeHero.image == homeHero.image,
+        variants.wide.artworks.homeBackground.image == homeBackground.image
+      else { return nil }
+
+      var imageNames = [
+        metadata.image,
+        homeHero.image,
+        homeBackground.image,
+        taskBackground.image,
+        variants.wide.artworks.homeHero.image,
+        variants.wide.artworks.homeBackground.image,
+        variants.compact.artworks.homeHero.image,
+        variants.compact.artworks.homeBackground.image,
+      ]
+      if let source = metadata.taskBackground { imageNames.append(source.image) }
+      for variant in [variants.wide, variants.compact] {
+        if let image = variant.artworks.suggestionCards?.image { imageNames.append(image) }
+        if let image = variant.artworks.composer?.image { imageNames.append(image) }
+        if let image = variant.artworks.sidebar?.image { imageNames.append(image) }
+        if let image = variant.decorations?.homeHeaderBadge?.image { imageNames.append(image) }
+        if let image = variant.decorations?.composerCornerDecal?.image { imageNames.append(image) }
+      }
+      for layer in composition.layers where layer.type == .image {
+        guard let asset = layer.asset else { return nil }
+        imageNames.append(asset)
+      }
+      guard imageNames.allSatisfy({ imageURL(named: $0, requireContentHash: true) != nil }) else {
+        return nil
+      }
     }
     guard let fallbackImageURL = imageURL(named: metadata.image) else { return nil }
-    let backgroundArtwork = metadata.artwork(for: .homeBackground)
+    let backgroundArtwork = metadata.kind == .composition
+      ? metadata.variants?.wide.artworks.homeBackground ?? metadata.artwork(for: .homeBackground)
+      : metadata.artwork(for: .homeBackground)
     let backgroundImageURL = imageURL(named: backgroundArtwork.image)
     let previewImageURL = backgroundImageURL ?? fallbackImageURL
     let previewFocus = backgroundImageURL == nil

@@ -27,39 +27,85 @@ TASK_BACKGROUND_FOCUS_Y=""
 HOME_HERO_ZOOM=""
 HOME_BACKGROUND_ZOOM=""
 TASK_BACKGROUND_ZOOM=""
+OPTIONS_JSON=""
+HAS_LEGACY_ARGUMENTS="false"
+
+progress() {
+  printf '%s\n' "$*" >&2
+  notify_user "$*"
+}
 
 while [ "$#" -gt 0 ]; do
   case "$1" in
-    --file) IMAGE="${2:-}"; shift 2 ;;
-    --home-hero-file) HOME_HERO_IMAGE="${2:-}"; shift 2 ;;
-    --home-background-file) HOME_BACKGROUND_IMAGE="${2:-}"; shift 2 ;;
-    --task-background-file) TASK_BACKGROUND_IMAGE="${2:-}"; shift 2 ;;
-    --from-library) FROM_LIBRARY="${2:-}"; shift 2 ;;
-    --name) THEME_NAME="${2:-}"; shift 2 ;;
-    --appearance) APPEARANCE="${2:-}"; shift 2 ;;
-    --safe-area) SAFE_AREA="${2:-}"; shift 2 ;;
-    --task-mode) TASK_MODE="${2:-}"; shift 2 ;;
-    --focus-x) FOCUS_X="${2:-}"; shift 2 ;;
-    --focus-y) FOCUS_Y="${2:-}"; shift 2 ;;
-    --home-hero-focus-x) HOME_HERO_FOCUS_X="${2:-}"; shift 2 ;;
-    --home-hero-focus-y) HOME_HERO_FOCUS_Y="${2:-}"; shift 2 ;;
-    --home-background-focus-x) HOME_BACKGROUND_FOCUS_X="${2:-}"; shift 2 ;;
-    --home-background-focus-y) HOME_BACKGROUND_FOCUS_Y="${2:-}"; shift 2 ;;
-    --task-background-focus-x) TASK_BACKGROUND_FOCUS_X="${2:-}"; shift 2 ;;
-    --task-background-focus-y) TASK_BACKGROUND_FOCUS_Y="${2:-}"; shift 2 ;;
+    --options-json) OPTIONS_JSON="${2:-}"; shift 2 ;;
+    --file) HAS_LEGACY_ARGUMENTS="true"; IMAGE="${2:-}"; shift 2 ;;
+    --home-hero-file) HAS_LEGACY_ARGUMENTS="true"; HOME_HERO_IMAGE="${2:-}"; shift 2 ;;
+    --home-background-file) HAS_LEGACY_ARGUMENTS="true"; HOME_BACKGROUND_IMAGE="${2:-}"; shift 2 ;;
+    --task-background-file) HAS_LEGACY_ARGUMENTS="true"; TASK_BACKGROUND_IMAGE="${2:-}"; shift 2 ;;
+    --from-library) HAS_LEGACY_ARGUMENTS="true"; FROM_LIBRARY="${2:-}"; shift 2 ;;
+    --name) HAS_LEGACY_ARGUMENTS="true"; THEME_NAME="${2:-}"; shift 2 ;;
+    --appearance) HAS_LEGACY_ARGUMENTS="true"; APPEARANCE="${2:-}"; shift 2 ;;
+    --safe-area) HAS_LEGACY_ARGUMENTS="true"; SAFE_AREA="${2:-}"; shift 2 ;;
+    --task-mode) HAS_LEGACY_ARGUMENTS="true"; TASK_MODE="${2:-}"; shift 2 ;;
+    --focus-x) HAS_LEGACY_ARGUMENTS="true"; FOCUS_X="${2:-}"; shift 2 ;;
+    --focus-y) HAS_LEGACY_ARGUMENTS="true"; FOCUS_Y="${2:-}"; shift 2 ;;
+    --home-hero-focus-x) HAS_LEGACY_ARGUMENTS="true"; HOME_HERO_FOCUS_X="${2:-}"; shift 2 ;;
+    --home-hero-focus-y) HAS_LEGACY_ARGUMENTS="true"; HOME_HERO_FOCUS_Y="${2:-}"; shift 2 ;;
+    --home-background-focus-x) HAS_LEGACY_ARGUMENTS="true"; HOME_BACKGROUND_FOCUS_X="${2:-}"; shift 2 ;;
+    --home-background-focus-y) HAS_LEGACY_ARGUMENTS="true"; HOME_BACKGROUND_FOCUS_Y="${2:-}"; shift 2 ;;
+    --task-background-focus-x) HAS_LEGACY_ARGUMENTS="true"; TASK_BACKGROUND_FOCUS_X="${2:-}"; shift 2 ;;
+    --task-background-focus-y) HAS_LEGACY_ARGUMENTS="true"; TASK_BACKGROUND_FOCUS_Y="${2:-}"; shift 2 ;;
     --home-hero-zoom)
       [ "$#" -ge 2 ] && [ -n "${2:-}" ] || fail "Missing value for --home-hero-zoom."
+      HAS_LEGACY_ARGUMENTS="true"
       HOME_HERO_ZOOM="$2"; shift 2 ;;
     --home-background-zoom)
       [ "$#" -ge 2 ] && [ -n "${2:-}" ] || fail "Missing value for --home-background-zoom."
+      HAS_LEGACY_ARGUMENTS="true"
       HOME_BACKGROUND_ZOOM="$2"; shift 2 ;;
     --task-background-zoom)
       [ "$#" -ge 2 ] && [ -n "${2:-}" ] || fail "Missing value for --task-background-zoom."
+      HAS_LEGACY_ARGUMENTS="true"
       TASK_BACKGROUND_ZOOM="$2"; shift 2 ;;
     --no-apply) APPLY_NOW="false"; shift ;;
     *) fail "Unknown argument: $1" ;;
   esac
 done
+
+if [ -n "$OPTIONS_JSON" ]; then
+  [ "$HAS_LEGACY_ARGUMENTS" = "false" ] \
+    || fail "--options-json cannot be combined with legacy image or theme options."
+  [ -f "$OPTIONS_JSON" ] || fail "Theme editor request not found: $OPTIONS_JSON"
+  ensure_state_root
+  require_valid_license
+  ensure_node_runtime
+  transaction_args=(
+    --options-json "$OPTIONS_JSON"
+    --state-root "$STATE_ROOT"
+  )
+  [ "$APPLY_NOW" = "true" ] || transaction_args+=(--no-apply)
+  progress "Saving theme..."
+  transaction_result="$(
+    "$NODE" "$SCRIPT_DIR/theme-transaction.mjs" "${transaction_args[@]}"
+  )" || fail "The theme could not be saved."
+  theme_id="$(
+    "$NODE" -e 'const v=JSON.parse(process.argv[1]); if(typeof v.id!=="string")process.exit(1); process.stdout.write(v.id)' \
+      "$transaction_result"
+  )" || fail "The theme transaction returned an invalid id."
+  saved_name="$(
+    "$NODE" -e 'const v=JSON.parse(process.argv[1]); if(typeof v.name!=="string")process.exit(1); process.stdout.write(v.name)' \
+      "$transaction_result"
+  )" || fail "The theme transaction returned an invalid name."
+  should_apply="$(
+    "$NODE" -e 'const v=JSON.parse(process.argv[1]); if(typeof v.apply!=="boolean")process.exit(1); process.stdout.write(String(v.apply))' \
+      "$transaction_result"
+  )" || fail "The theme transaction returned an invalid apply mode."
+  if [ "$should_apply" != "true" ]; then
+    progress "Ready: ${saved_name} (not applied)"
+    exit 0
+  fi
+  exec "$SCRIPT_DIR/switch-theme-macos.sh" --id "$theme_id"
+fi
 
 case "$APPEARANCE" in auto|light|dark) ;; *) fail "Invalid appearance: $APPEARANCE" ;; esac
 case "$SAFE_AREA" in auto|left|right|center|none) ;; *) fail "Invalid safe area: $SAFE_AREA" ;; esac
@@ -128,11 +174,6 @@ fi
 [ -n "$THEME_NAME" ] || THEME_NAME="我的主题"
 
 theme_id="custom-$(/bin/date '+%Y%m%d%H%M%S')-$$"
-
-progress() {
-  printf '%s\n' "$*" >&2
-  notify_user "$*"
-}
 
 progress "Loading image..."
 

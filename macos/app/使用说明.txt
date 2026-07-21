@@ -1,4 +1,4 @@
-Paletide 1.8.0 for macOS
+Paletide 2.0.0 for macOS
 
 1. 将「Paletide.app」拖入「应用程序」。
 2. 首次打开时请保持联网，输入购买后获得的授权码并完成激活。授权码会安全保存在 macOS 钥匙串中。

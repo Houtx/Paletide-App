@@ -77,10 +77,38 @@ struct ComponentSetupGateTests {
     }
 
     precondition(EngineController.isCompleteComponentInstallation(at: root))
+    let matchingRoot = root.appendingPathComponent("matching", isDirectory: true)
+    let componentPaths = Set(
+      EngineController.requiredComponentFiles
+        + EngineController.requiredExecutableScripts.map { "scripts/\($0)" }
+    )
+    for path in componentPaths {
+      let source = root.appendingPathComponent(path)
+      let destination = matchingRoot.appendingPathComponent(path)
+      try! fileManager.createDirectory(
+        at: destination.deletingLastPathComponent(),
+        withIntermediateDirectories: true
+      )
+      try! fileManager.copyItem(at: source, to: destination)
+    }
+    precondition(EngineController.componentInstallationMatches(
+      bundledRoot: root,
+      installedRoot: matchingRoot
+    ))
+    try! Data("changed\n".utf8).write(
+      to: matchingRoot.appendingPathComponent("scripts/theme-transaction.mjs")
+    )
+    precondition(!EngineController.componentInstallationMatches(
+      bundledRoot: root,
+      installedRoot: matchingRoot
+    ))
+
     let themeDependencies = [
       "scripts/image-metadata.mjs",
       "scripts/stage-theme.mjs",
       "scripts/theme-config.mjs",
+      "scripts/theme-schema.mjs",
+      "scripts/theme-transaction.mjs",
       "scripts/write-theme.mjs",
     ]
     precondition(Set(themeDependencies).isSubset(of: Set(EngineController.requiredComponentFiles)))

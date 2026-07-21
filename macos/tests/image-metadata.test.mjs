@@ -6,7 +6,9 @@ import {
   MAX_IMAGE_DIMENSION,
   MAX_IMAGE_PIXELS,
   classifyImageDimensions,
+  inspectImageContent,
   readImageMetadata,
+  sniffImageFormat,
 } from "../scripts/image-metadata.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -21,9 +23,26 @@ assert.deepEqual(readImageMetadata(portal, ".png"), {
   aspect: "ultrawide",
   taskMode: "banner",
 });
+assert.deepEqual(
+  readImageMetadata(portal, ".JpEg"),
+  readImageMetadata(portal, ".png"),
+  "a misleading filename suffix must not override PNG content",
+);
+assert.deepEqual(inspectImageContent(portal), {
+  format: "png",
+  extension: ".png",
+  mimeType: "image/png",
+  width: 2168,
+  height: 725,
+  ratio: 2168 / 725,
+  wide: true,
+  aspect: "ultrawide",
+  taskMode: "banner",
+});
 const malformedPng = Buffer.from(portal);
 malformedPng[0] = 0;
 assert.equal(readImageMetadata(malformedPng, ".png"), null);
+assert.equal(readImageMetadata(Buffer.from("not an image"), ".PNG"), null);
 
 const amber = await fs.readFile(path.join(
   macosRoot,
@@ -32,6 +51,22 @@ const amber = await fs.readFile(path.join(
   "background.jpg",
 ));
 assert.deepEqual(readImageMetadata(amber, ".jpg"), {
+  width: 1920,
+  height: 1200,
+  ratio: 1.6,
+  wide: false,
+  aspect: "wide",
+  taskMode: "ambient",
+});
+assert.deepEqual(
+  readImageMetadata(amber, ".PNG"),
+  readImageMetadata(amber, ".jpg"),
+  "a misleading filename suffix must not override JPEG content",
+);
+assert.deepEqual(inspectImageContent(amber), {
+  format: "jpeg",
+  extension: ".jpg",
+  mimeType: "image/jpeg",
   width: 1920,
   height: 1200,
   ratio: 1.6,
@@ -84,6 +119,17 @@ assert.deepEqual(readImageMetadata(vp8l, ".webp"), {
   aspect: "wide",
   taskMode: "ambient",
 });
+assert.deepEqual(inspectImageContent(vp8l), {
+  format: "webp",
+  extension: ".webp",
+  mimeType: "image/webp",
+  width: 640,
+  height: 360,
+  ratio: 640 / 360,
+  wide: true,
+  aspect: "wide",
+  taskMode: "ambient",
+});
 
 const vp8x = new Uint8Array(30);
 writeAscii(vp8x, 0, "RIFF");
@@ -101,7 +147,34 @@ assert.deepEqual(readImageMetadata(vp8x, ".webp"), {
   aspect: "wide",
   taskMode: "ambient",
 });
+assert.deepEqual(readImageMetadata(vp8x, ".WEBP"), readImageMetadata(vp8x, ".webp"));
+
+const truncatedWebp = new Uint8Array(vp8x);
+writeUint32Le(truncatedWebp, 4, truncatedWebp.length + 64);
+assert.equal(inspectImageContent(truncatedWebp), null);
 
 assert.equal(readImageMetadata(new Uint8Array([0, 1, 2, 3]), ".png"), null);
 
-console.log("PASS: image dimensions strictly classify PNG, JPEG, VP8L, and VP8X profiles.");
+const tiff = Uint8Array.from([0x49, 0x49, 0x2a, 0x00, 0x08, 0x00, 0x00, 0x00]);
+assert.deepEqual(sniffImageFormat(tiff), {
+  format: "tiff",
+  extension: ".tiff",
+  mimeType: "image/tiff",
+  requiresConversion: true,
+});
+const heic = new Uint8Array(24);
+heic.set([0, 0, 0, 24], 0);
+writeAscii(heic, 4, "ftyp");
+writeAscii(heic, 8, "heic");
+writeAscii(heic, 16, "mif1");
+writeAscii(heic, 20, "heic");
+assert.deepEqual(sniffImageFormat(heic), {
+  format: "heic",
+  extension: ".heic",
+  mimeType: "image/heic",
+  requiresConversion: true,
+});
+assert.equal(inspectImageContent(tiff), null);
+assert.equal(inspectImageContent(heic), null);
+
+console.log("PASS: image bytes determine canonical PNG, JPEG, WebP, HEIC, and TIFF formats.");

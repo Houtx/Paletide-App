@@ -1,4 +1,4 @@
-Paletide 1.8.0
+Paletide 2.0.0
 
 打开 `paletide-macos.dmg`。
 

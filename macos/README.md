@@ -24,9 +24,9 @@ This project injects through **local loopback CDP**. It does **not** modify the 
 
 The public macOS release ships as **Paletide.app** inside the stable
 `paletide-macos.dmg` download. Maintainer build outputs remain versioned. The app
-provides a native theme gallery, six bundled themes, three-image import, live
-proportional crop previews with draggable focus, status, diagnostics, pause,
-and one-click restoration without Terminal or SwiftBar.
+provides a native theme gallery, six bundled themes, Standard Theme Studio,
+layer-based Designer Mode, live previews, status, diagnostics, pause, and
+one-click restoration without Terminal or SwiftBar.
 
 Open the DMG, drag the app to Applications, then launch it. The first activation
 must be completed online with a valid license code. After activation, click
@@ -163,7 +163,7 @@ with the same credentials:
 DISTRIBUTION=1 \
 CODE_SIGN_IDENTITY='Developer ID Application: Publisher Name (TEAMID)' \
 NOTARY_PROFILE='paletide-release' \
-./scripts/build-client-release.sh "$HOME/Desktop/paletide-macos-v1.8.0.dmg"
+./scripts/build-client-release.sh "$HOME/Desktop/paletide-macos-v2.0.0.dmg"
 ```
 
 The `.app` contains the universal SwiftUI frontend, runtime engine, and all
