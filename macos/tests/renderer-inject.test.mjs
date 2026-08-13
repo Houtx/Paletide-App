@@ -409,6 +409,54 @@ assert.match(
 );
 assert.match(
   template,
+  /if \(!normalizedEffects \|\| normalizedComposition\) return;/,
+  "Baked composition artwork must bypass the v1 effect stack at runtime.",
+);
+assert.match(
+  css,
+  /data-dream-composition="true"\]\[data-dream-route="home"\][\s\S]{0,180}main\.main-surface\.dream-skin-home-shell\s*\{[\s\S]{0,500}background-image:\s*var\(--dream-skin-home-background-art,/,
+  "Composition home artwork must be painted in the same main content space as the editor preview.",
+);
+assert.match(
+  css,
+  /data-dream-composition="true"\]\[data-dream-route="home"\][\s\S]{0,260}dream-skin-home > div:first-child > div:first-child > div:first-child::before,[\s\S]{0,360}content:\s*none !important;[\s\S]{0,220}filter:\s*none !important;/,
+  "Composition home heroes must remove the legacy readability scrim instead of dimming baked artwork.",
+);
+assert.match(
+  css,
+  /data-dream-composition="true"\]\[data-dream-route="task"\][\s\S]{0,160}main\.main-surface:not\(\.dream-skin-home-shell\)::before\s*\{[\s\S]{0,720}transform:\s*none !important;[\s\S]{0,280}opacity:\s*1 !important;/,
+  "Composition task artwork must not receive a second crop or dimming pass.",
+);
+assert.match(
+  css,
+  /data-dream-composition="true"\]\[data-dream-route="task"\][\s\S]{0,160}main\.main-surface:not\(\.dream-skin-home-shell\)::before\s*\{[\s\S]{0,720}background-blend-mode:\s*normal !important;[\s\S]{0,320}filter:\s*none !important;[\s\S]{0,320}opacity:\s*1 !important;/,
+  "Composition task artwork must retain only its baked image treatment on every task route.",
+);
+assert.match(
+  css,
+  /data-dream-composition="true"\]\[data-dream-route="task"\][\s\S]{0,160}main\.main-surface:not\(\.dream-skin-home-shell\)::after\s*\{[\s\S]{0,260}content:\s*none !important;[\s\S]{0,220}filter:\s*none !important;/,
+  "Composition task artwork must not retain the legacy task readability overlay.",
+);
+assert.match(
+  css,
+  /data-dream-composition="true"\]:not\([\s\S]{0,160}data-dream-composition-task-background-hidden="true"[\s\S]{0,260}data-dream-task-mode="off"[\s\S]{0,320}main\.main-surface:not\(\.dream-skin-home-shell\)::before,[\s\S]{0,760}content:\s*none !important;/,
+  "Only legacy compositions must hide their whole baked task image for taskMode off.",
+);
+for (const selector of [
+  /not\(\[data-dream-composition="true"\]\):is\(\[data-dream-task-mode="off"\]/,
+  /not\(\[data-dream-composition="true"\]\):is\(\[data-dream-task-mode="ambient"\][\s\S]{0,240}div\.sticky:has\(input\[type="text"\]\)/,
+]) {
+  assert.match(css, selector,
+    "Legacy task-route presentation branches must not override a composition's baked artwork.");
+}
+for (const [variable, selector] of [
+  ["--dream-skin-composer-art", /data-dream-composition="true"\][\s\S]{0,180}\.composer-surface-chrome/],
+  ["--dream-skin-sidebar-art", /data-dream-composition="true"\][\s\S]{0,180}aside\.app-shell-left-panel/],
+]) {
+  assert.match(css, selector, `${variable} must remain available to a composition on every route.`);
+}
+assert.match(
+  template,
   /normalizedPayload\?\.variants[\s\S]{0,1400}payloadVariant\.roles[\s\S]{0,1000}payloadVariant\.decorations/,
   "The renderer must consume variant artwork and decoration asset mappings.",
 );
@@ -1100,10 +1148,42 @@ assert.equal(wideDecal.getAttribute("data-dream-decoration-motion"), "pulse");
 assert.equal(wideBadge.style.values.get("--ds-decoration-opacity"), "0.78");
 assert.equal(wideDecal.style.values.get("--ds-decoration-opacity"), "0.64");
 assert.equal(composition.attributes.get("data-dream-composition-degraded"), "false");
+assert.equal(composition.attributes.has("data-dream-composition-task-background-hidden"), false,
+  "Compositions without the new contract must keep legacy taskMode-off behavior.");
 composition.window.__CODEX_DREAM_SKIN_STATE__.ensure();
 assert.equal(composition.nodes.get("codex-dream-skin-home-header-badge"), wideBadge);
 assert.equal(composition.nodes.get("codex-dream-skin-composer-corner-decal"), wideDecal,
   "Repeated reconciliation must keep exactly one node per designer slot.");
+
+const hiddenTaskBackgroundCompositionTheme = {
+  ...compositionTheme,
+  id: "composition-hidden-task-background",
+  art: { ...compositionTheme.art, taskMode: "off" },
+  composition: { ...compositionTheme.composition, taskBackgroundHidden: true },
+};
+const hiddenTaskBackgroundComposition = createFixture(hiddenTaskBackgroundCompositionTheme, {
+  homeRoute: false,
+});
+vm.runInNewContext(
+  hiddenTaskBackgroundComposition.payloadFor(
+    hiddenTaskBackgroundCompositionTheme,
+    ".composition-hidden-task-background {}",
+    compositionPayload,
+  ),
+  hiddenTaskBackgroundComposition.context,
+);
+assert.equal(
+  hiddenTaskBackgroundComposition.attributes.get("data-dream-composition-task-background-hidden"),
+  "true",
+  "The explicit designer contract must keep the baked task decoration image mounted."
+);
+assert.equal(hiddenTaskBackgroundComposition.attributes.get("data-dream-art-task-mode"), "off");
+assert.equal(hiddenTaskBackgroundComposition.window.__CODEX_DREAM_SKIN_STATE__.cleanup(), true);
+assert.equal(
+  hiddenTaskBackgroundComposition.attributes.has("data-dream-composition-task-background-hidden"),
+  false,
+  "Cleanup must remove the task-background visibility contract."
+);
 
 composition.setViewportWidth(899);
 composition.dispatchWindowEvent("resize");
@@ -1198,10 +1278,11 @@ vm.runInNewContext(
   compositionMotion.payloadFor(compositionMotionTheme, ".composition-motion {}", compositionPayload),
   compositionMotion.context,
 );
-assert.equal(compositionMotion.attributes.get("data-dream-effects"), "true");
-assert.equal(compositionMotion.attributes.get("data-dream-motion"), "off",
-  "Designer themes must reserve continuous motion for their off/float/pulse decoration contract.");
-assert.equal(compositionMotion.rootStyle.values.get("--ds-motion-intensity"), "0");
+assert.equal(compositionMotion.attributes.get("data-dream-effects"), undefined,
+  "Designer themes must not reapply the v1 filter and motion stack over baked artwork.");
+assert.equal(compositionMotion.attributes.get("data-dream-motion"), undefined,
+  "Designer themes reserve continuous motion for their off/float/pulse decoration contract.");
+assert.equal(compositionMotion.rootStyle.values.has("--ds-motion-intensity"), false);
 assert.equal(compositionMotion.nodes.has("codex-dream-skin-effects"), false,
   "A v1 dynamic fallback must not add star particles to a designer composition.");
 assert.equal(

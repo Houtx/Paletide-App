@@ -24,7 +24,7 @@
   ];
   const COMPOSITION_ATTRS = [
     "data-dream-composition", "data-dream-composition-layout",
-    "data-dream-composition-degraded",
+    "data-dream-composition-degraded", "data-dream-composition-task-background-hidden",
     "data-dream-component-home-hero-material", "data-dream-component-home-hero-glow",
     "data-dream-component-suggestion-cards-material", "data-dream-component-suggestion-cards-glow",
     "data-dream-component-composer-material", "data-dream-component-composer-glow",
@@ -44,6 +44,8 @@
   const EFFECTS = THEME.effects && typeof THEME.effects === "object" && !Array.isArray(THEME.effects)
     ? THEME.effects : null;
   const IS_COMPOSITION = THEME.schemaVersion === 2 && THEME.kind === "composition";
+  const COMPOSITION_TASK_BACKGROUND_HIDDEN = IS_COMPOSITION
+    && THEME.composition?.taskBackgroundHidden === true;
   const ANALYSIS_CACHE_KEY = "__CODEX_DREAM_SKIN_ANALYSIS_CACHE__";
   const THEME_VARIABLES = [
     "--ds-bg", "--ds-panel", "--ds-panel-2", "--ds-green", "--ds-lime",
@@ -627,7 +629,10 @@
   };
 
   const applyEffects = (root) => {
-    if (!normalizedEffects) return;
+    // Composition artwork is rendered by the native Core Graphics compositor.
+    // Reapplying the v1 studio filter stack here would darken and crop the
+    // already-baked output differently from the designer preview.
+    if (!normalizedEffects || normalizedComposition) return;
     const { surface, glow, motion, artwork } = normalizedEffects;
     const glowMode = glow.intensity > 0 ? glow.mode : "off";
     const motionMode = !normalizedComposition && motion.intensity > 0 ? motion.mode : "off";
@@ -664,6 +669,11 @@
     const { layout, components } = normalizedComposition;
     setAttribute(root, "data-dream-composition", "true");
     setAttribute(root, "data-dream-composition-layout", layoutName);
+    if (COMPOSITION_TASK_BACKGROUND_HIDDEN) {
+      setAttribute(root, "data-dream-composition-task-background-hidden", "true");
+    } else {
+      root.removeAttribute("data-dream-composition-task-background-hidden");
+    }
     setStyleProperty(root, "--ds-composition-hero-height", `${layout.heroHeight}px`);
     setStyleProperty(root, "--ds-composition-content-width", `${layout.contentWidth}px`);
     setStyleProperty(root, "--ds-composition-outer-margin", `${layout.outerMargin}px`);

@@ -1195,6 +1195,7 @@ enum ThemeLayerRegion: String, CaseIterable, Identifiable, Codable, Hashable {
   case sidebar
   case homeHeaderBadge
   case composerCornerDecal
+  case taskBackground
 
   var id: String { rawValue }
 
@@ -1207,6 +1208,7 @@ enum ThemeLayerRegion: String, CaseIterable, Identifiable, Codable, Hashable {
     case .sidebar: return "侧边栏"
     case .homeHeaderBadge: return "顶部装饰"
     case .composerCornerDecal: return "输入区角贴"
+    case .taskBackground: return "任务页画面"
     }
   }
 
@@ -1218,14 +1220,15 @@ enum ThemeLayerRegion: String, CaseIterable, Identifiable, Codable, Hashable {
     switch self {
     case .homeBackground, .homeHero, .suggestionCards, .composer, .sidebar:
       return true
-    case .homeHeaderBadge, .composerCornerDecal:
+    case .homeHeaderBadge, .composerCornerDecal, .taskBackground:
       return false
     }
   }
 
   var requiresVisibleLayerForOutput: Bool {
     switch self {
-    case .suggestionCards, .composer, .sidebar, .homeHeaderBadge, .composerCornerDecal:
+    case .suggestionCards, .composer, .sidebar, .homeHeaderBadge, .composerCornerDecal,
+      .taskBackground:
       return true
     case .homeBackground, .homeHero:
       return false
@@ -1675,13 +1678,18 @@ struct ThemeComposition: Codable, Hashable {
 
   var template: ThemeCompositionTemplate
   var layers: [ThemeLayer]
+  // `nil` is retained for early v2 themes whose `taskMode: off` hid the whole
+  // baked task surface. New themes opt into hiding only their source background.
+  var taskBackgroundHidden: Bool?
 
   init(
     template: ThemeCompositionTemplate,
-    layers: [ThemeLayer] = []
+    layers: [ThemeLayer] = [],
+    taskBackgroundHidden: Bool? = false
   ) {
     self.template = template
     self.layers = layers
+    self.taskBackgroundHidden = taskBackgroundHidden
     self = normalized
   }
 
@@ -2488,7 +2496,7 @@ struct ThemeCompositionDraft: Codable, Hashable {
           region: .homeHero,
           isBackground: true
         ),
-      ])
+      ], taskBackgroundHidden: taskMode == .off)
     }
     composition.promoteLegacyBackgrounds()
     let runtimeTask = theme.metadata.artwork(for: .taskBackground)
@@ -2648,6 +2656,7 @@ struct ThemeCompositionRenderedVariant: Hashable {
     case .sidebar: return sidebarURL
     case .homeHeaderBadge: return homeHeaderBadgeURL
     case .composerCornerDecal: return composerCornerDecalURL
+    case .taskBackground: return nil
     }
   }
 }

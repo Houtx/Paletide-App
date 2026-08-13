@@ -304,16 +304,46 @@ const compositionThemeWithTaskSource = {
 };
 assert.equal(validateThemeDocument(compositionThemeWithTaskSource), compositionThemeWithTaskSource);
 
+const taskPageLayers = structuredClone(compositionTheme);
+const taskImageLayer = structuredClone(layers[0]);
+taskImageLayer.id = "task-image";
+taskImageLayer.region = "taskBackground";
+delete taskImageLayer.background;
+const taskTextLayer = structuredClone(layers[1]);
+taskTextLayer.id = "task-text";
+taskTextLayer.region = "taskBackground";
+const taskShapeLayer = structuredClone(layers[2]);
+taskShapeLayer.id = "task-shape";
+taskShapeLayer.region = "taskBackground";
+taskPageLayers.composition.layers = [taskImageLayer, taskTextLayer, taskShapeLayer];
+assert.equal(
+  validateThemeDocument(taskPageLayers),
+  taskPageLayers,
+  "Persisted v2 themes may compose image, text, and shape layers on the task page.",
+);
+const hiddenTaskBackgroundTheme = structuredClone(taskPageLayers);
+hiddenTaskBackgroundTheme.composition.taskBackgroundHidden = true;
+assert.equal(
+  validateThemeDocument(hiddenTaskBackgroundTheme),
+  hiddenTaskBackgroundTheme,
+  "A v2 composition may hide its source task background while retaining task-page layers.",
+);
+
 for (const [mutate, expected] of [
   [(theme) => { theme.unknown = true; }, /unknown field: unknown/],
   [(theme) => { theme.kind = "standard"; }, /schemaVersion or kind/],
   [(theme) => { theme.components.layout.heroHeight = 259; }, /heroHeight/],
   [(theme) => { theme.components.hero = {}; }, /unknown field: hero/],
   [(theme) => { theme.composition.layers[0].wide.x = Number.NaN; }, /wide\.x/],
+  [(theme) => { theme.composition.taskBackgroundHidden = "yes"; }, /taskBackgroundHidden/],
   [(theme) => { theme.composition.layers[0].asset = "portrait.png"; }, /content-hashed/],
   [(theme) => { theme.composition.layers[1].background = true; }, /only for image layers/],
   [(theme) => {
     theme.composition.layers[0].region = "homeHeaderBadge";
+    theme.composition.layers[0].background = true;
+  }, /not supported by this layer region/],
+  [(theme) => {
+    theme.composition.layers[0].region = "taskBackground";
     theme.composition.layers[0].background = true;
   }, /not supported by this layer region/],
   [(theme) => { theme.composition.layers[1].asset = hashName; }, /not allowed for text/],
@@ -386,6 +416,13 @@ assert.equal(normalizedCompositionRequest.colors.accent, "#aabbcc");
 assert.equal(normalizedCompositionRequest.composition.layers[0].asset, sourcePath);
 assert.equal(normalizedCompositionRequest.taskBackground.image, sourcePath);
 assert.equal(normalizedCompositionRequest.variants.wide.artworks.suggestionCards.image, sourcePath);
+const hiddenTaskBackgroundRequest = structuredClone(compositionRequest);
+hiddenTaskBackgroundRequest.composition.taskBackgroundHidden = true;
+assert.equal(
+  validateThemeEditorRequest(hiddenTaskBackgroundRequest).composition.taskBackgroundHidden,
+  true,
+  "The editor request must preserve the explicit task-background visibility contract.",
+);
 for (const region of ["suggestionCards", "composer", "sidebar"]) {
   const regionRequest = structuredClone(compositionRequest);
   regionRequest.composition.layers[0].region = region;
@@ -395,6 +432,13 @@ for (const region of ["suggestionCards", "composer", "sidebar"]) {
     `Image backgrounds must be accepted for the ${region} region.`,
   );
 }
+const taskLayerRequest = structuredClone(compositionRequest);
+taskLayerRequest.composition.layers[0].region = "taskBackground";
+delete taskLayerRequest.composition.layers[0].background;
+assert.doesNotThrow(
+  () => validateThemeEditorRequest(taskLayerRequest),
+  "Task-page image layers must accept source image paths in editor requests.",
+);
 const missingRequiredVariantArtwork = structuredClone(compositionRequest);
 missingRequiredVariantArtwork.variants.compact = structuredClone(
   missingRequiredVariantArtwork.variants.compact,

@@ -162,12 +162,20 @@ try {
     },
     composition: {
       template: "blank",
+      taskBackgroundHidden: true,
       layers: [{
         id: "image-layer",
         type: "image",
         region: "homeHero",
         asset: v2LayerName,
         background: true,
+        wide: v2Geometry,
+        compact: v2Geometry,
+      }, {
+        id: "task-image-layer",
+        type: "image",
+        region: "taskBackground",
+        asset: v2LayerName,
         wide: v2Geometry,
         compact: v2Geometry,
       }],
@@ -185,6 +193,11 @@ try {
   assert.equal(stagedV2.variants.compact.decorations.homeHeaderBadge.image, stagedV2Image);
   assert.equal(stagedV2.composition.layers[0].asset, stagedV2Image);
   assert.equal(stagedV2.composition.layers[0].background, true);
+  assert.equal(stagedV2.composition.layers[1].region, "taskBackground");
+  assert.equal(stagedV2.composition.layers[1].asset, stagedV2Image);
+  assert.equal(stagedV2.composition.layers[1].background, undefined);
+  assert.equal(stagedV2.composition.taskBackgroundHidden, true,
+    "Staging must preserve the task-background visibility contract.");
   assert.equal(stagedV2.taskBackground.image, v2TaskSourceName);
   assert.ok((await fs.stat(path.join(v2Stage, v2TaskSourceName))).size > 32 * 1024 * 1024);
   assert.deepEqual(

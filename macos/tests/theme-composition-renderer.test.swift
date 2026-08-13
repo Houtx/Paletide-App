@@ -57,6 +57,25 @@ struct ThemeCompositionRendererTest {
       blur: 1,
       scrim: 0.12
     )
+    precondition(draft.composition.add(.shape(
+      .rectangle,
+      region: .taskBackground,
+      fill: "#FF00CC",
+      wide: ThemeLayerGeometry(x: 0.05, y: 0.05, width: 0.15, height: 0.15)
+    )))
+    precondition(draft.composition.add(.text(
+      "TASK LAYERS",
+      region: .taskBackground,
+      color: "#FFFFFF",
+      font: .rounded,
+      fontSize: 0.055,
+      wide: ThemeLayerGeometry(x: 0.58, y: 0.08, width: 0.32, height: 0.12)
+    )))
+    precondition(draft.composition.add(.image(
+      assetURL: sourceURL,
+      region: .taskBackground,
+      wide: ThemeLayerGeometry(x: 0.70, y: 0.34, width: 0.18, height: 0.26)
+    )))
     precondition(draft.composition.add(ThemeLayer(
       type: .shape,
       region: .homeBackground,
@@ -188,6 +207,56 @@ struct ThemeCompositionRendererTest {
     let taskExport = try loadCGImage(result.taskBackgroundURL)
     precondition(taskPreview.width == taskExport.width)
     precondition(taskPreview.height == taskExport.height)
+    let taskLayerPixel = try pixel(atX: 192, y: 150, in: taskPreview)
+    precondition(taskLayerPixel[0] > 220 && taskLayerPixel[1] < 30 && taskLayerPixel[2] > 160)
+    let taskBasePreview = try renderer.previewTaskImage(
+      for: draft,
+      includeLayers: false,
+      maximumPixelSize: 1920
+    )
+    let taskBasePixel = try pixel(atX: 192, y: 150, in: taskBasePreview)
+    precondition(taskBasePixel != taskLayerPixel)
+    var hiddenTaskBackgroundDraft = draft
+    hiddenTaskBackgroundDraft.taskMode = .off
+    hiddenTaskBackgroundDraft.composition.taskBackgroundHidden = true
+    let hiddenTaskPreview = try renderer.previewTaskImage(
+      for: hiddenTaskBackgroundDraft,
+      maximumPixelSize: 1920
+    )
+    let hiddenTaskLayerPixel = try pixel(atX: 192, y: 150, in: hiddenTaskPreview)
+    precondition(
+      zip(hiddenTaskLayerPixel, taskLayerPixel).allSatisfy { abs(Int($0) - Int($1)) <= 1 },
+      "Hiding only the source task background must retain task-page layers."
+    )
+    let hiddenTaskBasePreview = try renderer.previewTaskImage(
+      for: hiddenTaskBackgroundDraft,
+      includeLayers: false,
+      maximumPixelSize: 1920
+    )
+    let hiddenTaskBasePixel = try pixel(atX: 192, y: 150, in: hiddenTaskBasePreview)
+    precondition(hiddenTaskBasePixel != hiddenTaskLayerPixel,
+      "The hidden task background must not suppress the independent task-page layer pass.")
+    let taskTextLayer = try unwrap(draft.composition.layers.first {
+      $0.region == .taskBackground && $0.type == .text
+    })
+    let taskTextPreview = try unwrap(try renderer.previewTextLayer(
+      taskTextLayer,
+      geometry: taskTextLayer.wide,
+      referenceCanvasSize: ThemeCompositionRenderer.taskBackgroundSize,
+      outputCanvasSize: ThemeCompositionRenderer.taskBackgroundSize
+    ))
+    precondition(taskTextPreview.width == 614 && taskTextPreview.height == 144)
+    let textPixelCount = try nonTransparentPixelCount(in: taskTextPreview)
+    precondition(textPixelCount > 100)
+    var hiddenTaskTextGeometry = taskTextLayer.wide
+    hiddenTaskTextGeometry.hidden = true
+    let hiddenTaskTextPreview = try renderer.previewTextLayer(
+      taskTextLayer,
+      geometry: hiddenTaskTextGeometry,
+      referenceCanvasSize: ThemeCompositionRenderer.taskBackgroundSize,
+      outputCanvasSize: ThemeCompositionRenderer.taskBackgroundSize
+    )
+    precondition(hiddenTaskTextPreview == nil)
     for point in [(100, 100), (960, 600), (1_800, 1_100)] {
       let previewPixel = try pixel(atX: point.0, y: point.1, in: taskPreview)
       let exportPixel = try pixel(atX: point.0, y: point.1, in: taskExport)
@@ -288,6 +357,8 @@ struct ThemeCompositionRendererTest {
     assertClose(compact.canvasRect.height, 200)
 
     for variant in ThemeLayoutVariant.allCases {
+      precondition(ThemeCompositionRenderer.canvasSize(for: variant, region: .taskBackground)
+        == ThemeCompositionRenderer.taskBackgroundSize)
       for region in ThemeLayerRegion.allCases {
         let destination = CGRect(x: 7, y: 11, width: 617, height: 203)
         let projection = ThemeCompositionRenderer.previewProjection(
@@ -445,6 +516,24 @@ struct ThemeCompositionRendererTest {
     context.draw(sample, in: CGRect(x: 0, y: 0, width: 1, height: 1))
     let bytes = data.assumingMemoryBound(to: UInt8.self)
     return Array(UnsafeBufferPointer(start: bytes, count: 4))
+  }
+
+  private static func nonTransparentPixelCount(in image: CGImage) throws -> Int {
+    guard let context = CGContext(
+      data: nil,
+      width: image.width,
+      height: image.height,
+      bitsPerComponent: 8,
+      bytesPerRow: 0,
+      space: CGColorSpace(name: CGColorSpace.sRGB)!,
+      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+    ), let data = context.data else { throw TestError.missingValue }
+    context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+    let bytes = data.assumingMemoryBound(to: UInt8.self)
+    let pixelCount = image.width * image.height
+    return (0..<pixelCount).reduce(into: 0) { count, index in
+      if bytes[index * 4 + 3] > 0 { count += 1 }
+    }
   }
 
   private static func unwrap<T>(_ value: T?) throws -> T {

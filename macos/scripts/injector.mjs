@@ -461,7 +461,10 @@ async function loadTheme(themeDir) {
     }
     theme.variants = resolvedVariants;
     theme.components = raw.components;
-    theme.composition = { template: raw.composition.template };
+    theme.composition = {
+      template: raw.composition.template,
+      ...(raw.composition.taskBackgroundHidden === true ? { taskBackgroundHidden: true } : {}),
+    };
   }
 
   const resolvedArtworks = Object.fromEntries(ARTWORK_ROLES.map((role) => {
@@ -670,7 +673,8 @@ async function removeFromSession(session) {
       'data-dream-effects', 'data-dream-surface-material', 'data-dream-glow',
       'data-dream-motion', 'data-dream-effects-paused', 'data-dream-route',
       'data-dream-composition', 'data-dream-composition-layout',
-      'data-dream-composition-degraded', 'data-dream-component-home-hero-material',
+      'data-dream-composition-degraded', 'data-dream-composition-task-background-hidden',
+      'data-dream-component-home-hero-material',
       'data-dream-component-home-hero-glow', 'data-dream-component-suggestion-cards-material',
       'data-dream-component-suggestion-cards-glow', 'data-dream-component-composer-material',
       'data-dream-component-composer-glow', 'data-dream-component-sidebar-material',
@@ -743,7 +747,8 @@ async function verifyRemovedSession(session) {
     !['data-dream-effects', 'data-dream-surface-material', 'data-dream-glow',
       'data-dream-motion', 'data-dream-effects-paused', 'data-dream-route',
       'data-dream-composition', 'data-dream-composition-layout',
-      'data-dream-composition-degraded', 'data-dream-component-home-hero-material',
+      'data-dream-composition-degraded', 'data-dream-composition-task-background-hidden',
+      'data-dream-component-home-hero-material',
       'data-dream-component-home-hero-glow', 'data-dream-component-suggestion-cards-material',
       'data-dream-component-suggestion-cards-glow', 'data-dream-component-composer-material',
       'data-dream-component-composer-glow', 'data-dream-component-sidebar-material',

@@ -81,6 +81,19 @@ struct ThemeCompositionModelTest {
     precondition(!invalidTextBackground.isBackground)
     precondition(!invalidDecorationBackground.isBackground)
 
+    let invalidTaskBackground = ThemeLayer.image(
+      assetURL: URL(fileURLWithPath: "/tmp/task-layer.png"),
+      region: .taskBackground,
+      isBackground: true
+    )
+    precondition(invalidTaskBackground.region == .taskBackground)
+    precondition(!invalidTaskBackground.isBackground)
+    precondition(!ThemeLayerRegion.taskBackground.supportsDedicatedBackground)
+    precondition(ThemeLayerRegion.taskBackground.requiresVisibleLayerForOutput)
+    let taskLayerJSON = try jsonObject(invalidTaskBackground)
+    precondition(taskLayerJSON["region"] as? String == "taskBackground")
+    precondition(taskLayerJSON["background"] == nil)
+
     let cardsBackground = ThemeLayer.image(
       assetURL: URL(fileURLWithPath: "/tmp/cards.png"),
       region: .suggestionCards,
@@ -182,6 +195,7 @@ struct ThemeCompositionModelTest {
         "id": "standard",
         "name": "Standard",
         "image": "background.jpg",
+        "art": { "taskMode": "off" },
         "artworks": {
           "homeBackground": { "image": "background.jpg" },
           "homeHero": { "image": "hero.jpg" },
@@ -203,6 +217,8 @@ struct ThemeCompositionModelTest {
     precondition(converted.composition.layers.count == 2)
     precondition(converted.composition.layers.allSatisfy { $0.asset?.hasPrefix("/") == true })
     precondition(converted.taskBackground.imageURL.lastPathComponent == "task.jpg")
+    precondition(converted.composition.taskBackgroundHidden == true,
+      "A standard theme converted with taskMode off must use the new source-background-only behavior.")
 
     let compositionMetadata = try decoder.decode(ThemeMetadata.self, from: Data("""
       {
@@ -246,6 +262,8 @@ struct ThemeCompositionModelTest {
     precondition(restoredComposition.taskBackground.zoom == 1.25)
     precondition(restoredComposition.taskBackground.effects?.brightness == 1.08)
     precondition(restoredComposition.taskBackground.effects?.saturation == 1.2)
+    precondition(restoredComposition.composition.taskBackgroundHidden == nil,
+      "Early v2 themes must retain their original taskMode-off semantics until explicitly edited.")
 
     let earlyCompositionMetadata = try decoder.decode(ThemeMetadata.self, from: Data("""
       {
@@ -305,6 +323,7 @@ struct ThemeCompositionModelTest {
       taskBackgroundURL: root.appendingPathComponent("task.jpg"),
       suggestedName: "  Designer  "
     )
+    precondition(draft.composition.taskBackgroundHidden == false)
     _ = draft.composition.add(.image(
       assetURL: root.appendingPathComponent("hero.jpg"),
       region: .homeHero
@@ -402,6 +421,7 @@ struct ThemeCompositionModelTest {
     precondition(sourceTask?["zoom"] as? Double == 1.25)
     let compositionJSON = requestJSON["composition"] as? [String: Any]
     precondition(compositionJSON?["taskBackground"] == nil)
+    precondition(compositionJSON?["taskBackgroundHidden"] as? Bool == false)
     let runtimeArtworks = requestJSON["artworks"] as? [String: Any]
     let runtimeTask = runtimeArtworks?["taskBackground"] as? [String: Any]
     precondition(runtimeTask?["image"] as? String == root.appendingPathComponent("task-output.jpg").path)

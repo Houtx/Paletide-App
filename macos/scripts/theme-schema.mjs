@@ -313,7 +313,7 @@ function validateCompositionLayer(value, label, { sourcePaths }) {
   if (!type) fail(`${label}.type`, "is required.");
   const region = optionalChoice(layer.region, [
     "homeBackground", "homeHero", "suggestionCards", "composer", "sidebar",
-    "homeHeaderBadge", "composerCornerDecal",
+    "homeHeaderBadge", "composerCornerDecal", "taskBackground",
   ], `${label}.region`);
   if (!region) fail(`${label}.region`, "is required.");
   validateCompositionGeometry(layer.wide, `${label}.wide`);
@@ -368,7 +368,7 @@ function validateCompositionLayer(value, label, { sourcePaths }) {
 
 function validateComposition(value, label, { sourcePaths }) {
   const composition = plainObject(value, label);
-  knownKeys(composition, ["template", "layers"], label);
+  knownKeys(composition, ["template", "layers", "taskBackgroundHidden"], label);
   const template = optionalChoice(
     composition.template,
     ["blank", "portraitPoster", "neonStage", "paperJournal"],
@@ -390,6 +390,7 @@ function validateComposition(value, label, { sourcePaths }) {
   if (imageAssets.size > MAX_COMPOSITION_IMAGE_ASSETS) {
     fail(`${label}.layers`, `must reference at most ${MAX_COMPOSITION_IMAGE_ASSETS} unique image assets.`);
   }
+  optionalBoolean(composition.taskBackgroundHidden, `${label}.taskBackgroundHidden`);
   return composition;
 }
 

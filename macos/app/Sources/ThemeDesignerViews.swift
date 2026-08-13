@@ -150,6 +150,7 @@ struct ThemeDesignerSheet: View {
   @State private var draft: ThemeCompositionDraft
   @State private var page: DesignerPage = .home
   @State private var variant: ThemeLayoutVariant = .wide
+  @State private var taskComponentVariant: ThemeLayoutVariant = .wide
   @State private var selectedLayerID: String?
   @State private var selectedBackgroundRegion: ThemeLayerRegion?
   @State private var canvasMode: DesignerCanvasMode = .edit
@@ -161,9 +162,15 @@ struct ThemeDesignerSheet: View {
 
   init(session: ThemeCompositionEditorSession) {
     self.session = session
-    baselineDraft = session.draft
-    _draft = State(initialValue: session.draft)
-    let selectedLayerID = session.draft.composition.layers.last(where: { !$0.isBackground })?.id
+    var initialDraft = session.draft
+    // `banner` belongs to the standard-theme runtime. A composition exports a
+    // full task canvas, so keep old drafts on the supported ambient path.
+    if initialDraft.taskMode == .banner { initialDraft.taskMode = .ambient }
+    baselineDraft = initialDraft
+    _draft = State(initialValue: initialDraft)
+    let selectedLayerID = initialDraft.composition.layers.last(where: {
+      !$0.isBackground && $0.region != .taskBackground
+    })?.id
     _selectedLayerID = State(initialValue: selectedLayerID)
     _selectedBackgroundRegion = State(initialValue: selectedLayerID == nil ? .homeBackground : nil)
   }
@@ -202,11 +209,16 @@ struct ThemeDesignerSheet: View {
     .alert(item: $model.notice) { makeUserNoticeAlert(for: $0, model: model) }
     .onChange(of: page) { nextPage in
       if nextPage == .task {
-        selectedLayerID = nil
+        selectedLayerID = taskEditableLayers.last?.id
         selectedBackgroundRegion = nil
         if inspectorMode == .components { inspectorMode = .layer }
-      } else if selectedLayerID == nil, selectedBackgroundRegion == nil {
-        selectedBackgroundRegion = .homeBackground
+      } else {
+        if selectedLayerID.flatMap({ draft.composition.layer(id: $0) })?.region == .taskBackground {
+          selectedLayerID = nil
+        }
+        if selectedLayerID == nil, selectedBackgroundRegion == nil {
+          selectedBackgroundRegion = .homeBackground
+        }
       }
     }
     .overlay {
@@ -235,17 +247,15 @@ struct ThemeDesignerSheet: View {
       .labelsHidden()
       .frame(width: 190)
 
-      if page == .home {
-        Picker("布局", selection: $variant) {
-          ForEach(ThemeLayoutVariant.allCases) { variant in
-            Label(variant.title, systemImage: variant == .wide ? "rectangle" : "rectangle.portrait")
-              .tag(variant)
-          }
+      Picker(page == .task ? "组件布局" : "布局", selection: layoutVariantBinding) {
+        ForEach(ThemeLayoutVariant.allCases) { variant in
+          Label(variant.title, systemImage: variant == .wide ? "rectangle" : "rectangle.portrait")
+            .tag(variant)
         }
-        .pickerStyle(.segmented)
-        .labelsHidden()
-        .frame(width: 190)
       }
+      .pickerStyle(.segmented)
+      .labelsHidden()
+      .frame(width: 190)
 
       Button(action: undo) { Image(systemName: "arrow.uturn.backward") }
         .disabled(undoStack.isEmpty || model.isBusy)
@@ -392,11 +402,25 @@ struct ThemeDesignerSheet: View {
         VStack(alignment: .leading, spacing: 2) {
           Text("任务页")
             .font(.system(size: 14, weight: .semibold))
-          Text("背景与阅读体验")
+          Text("背景与任务装饰")
             .font(.caption2)
             .foregroundStyle(.secondary)
         }
         Spacer()
+        Menu {
+          Button(action: addImageLayer) { Label("图片", systemImage: "photo") }
+          Button { addTextLayer() } label: { Label("装饰文字", systemImage: "textformat") }
+          Menu("基础形状") {
+            Button { addShapeLayer(.rectangle) } label: { Label("矩形", systemImage: "rectangle") }
+            Button { addShapeLayer(.ellipse) } label: { Label("椭圆", systemImage: "circle") }
+            Button { addShapeLayer(.line) } label: { Label("线条", systemImage: "minus") }
+          }
+        } label: {
+          Image(systemName: "plus")
+        }
+        .menuStyle(.borderlessButton)
+        .help("添加任务页图层")
+        .disabled(draft.composition.layers.count >= ThemeComposition.maximumLayerCount)
       }
       .padding(.horizontal, 12)
       .frame(height: 52)
@@ -406,6 +430,7 @@ struct ThemeDesignerSheet: View {
       VStack(alignment: .leading, spacing: 10) {
         DesignerTaskBackgroundCard(
           fileName: draft.taskBackground.imageURL.lastPathComponent,
+          isHidden: draft.composition.taskBackgroundHidden == true,
           onReplace: replaceTaskBackground
         )
         HStack {
@@ -413,8 +438,8 @@ struct ThemeDesignerSheet: View {
             .font(.caption)
             .foregroundStyle(.secondary)
           Spacer()
-          Picker("背景方式", selection: draftBinding(\.taskMode)) {
-            ForEach(ThemeTaskMode.allCases) { mode in Text(mode.title).tag(mode) }
+          Picker("背景方式", selection: compositionTaskModeBinding) {
+            ForEach(compositionTaskModes) { mode in Text(mode.title).tag(mode) }
           }
           .pickerStyle(.menu)
           .labelsHidden()
@@ -429,7 +454,65 @@ struct ThemeDesignerSheet: View {
         .buttonStyle(.borderless)
       }
       .padding(12)
-      Spacer()
+
+      Divider()
+
+      HStack {
+        Text("任务装饰")
+          .font(.caption.weight(.semibold))
+        Spacer()
+        Text("\(taskEditableLayers.count)")
+          .font(.caption.monospacedDigit())
+          .foregroundStyle(.secondary)
+      }
+      .padding(.horizontal, 12)
+      .frame(height: 32)
+
+      if taskEditableLayers.isEmpty {
+        VStack(spacing: 9) {
+          Image(systemName: "rectangle.3.group")
+            .font(.system(size: 26))
+            .foregroundStyle(.secondary)
+          Text("添加图片、文字或形状")
+            .font(.caption)
+            .foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+      } else {
+        List(selection: $selectedLayerID) {
+          ForEach(taskEditableLayers) { layer in
+            DesignerLayerRow(
+              layer: layer,
+              isSelected: selectedLayerID == layer.id,
+              onToggleVisibility: { toggleLayerVisibility(layer.id) },
+              onToggleLock: { toggleLayerLock(layer.id) }
+            )
+            .tag(Optional(layer.id))
+          }
+        }
+        .listStyle(.sidebar)
+        .onChange(of: selectedLayerID) { value in
+          if value != nil { inspectorMode = .layer }
+        }
+      }
+
+      Divider()
+
+      HStack(spacing: 8) {
+        Button(action: duplicateSelectedLayer) { Image(systemName: "plus.square.on.square") }
+          .help("复制图层")
+        Button(action: moveSelectedLayerUp) { Image(systemName: "arrow.up") }
+          .help("上移一层")
+        Button(action: moveSelectedLayerDown) { Image(systemName: "arrow.down") }
+          .help("下移一层")
+        Spacer()
+        Button(role: .destructive, action: removeSelectedLayer) { Image(systemName: "trash") }
+          .help("删除图层")
+      }
+      .buttonStyle(.borderless)
+      .disabled(selectedLayer?.region != .taskBackground)
+      .padding(.horizontal, 12)
+      .frame(height: 44)
     }
   }
 
@@ -443,18 +526,12 @@ struct ThemeDesignerSheet: View {
           .font(.caption.monospacedDigit())
           .foregroundStyle(.secondary)
         Spacer()
-        if page == .home {
-          Picker("画布模式", selection: $canvasMode) {
-            ForEach(DesignerCanvasMode.allCases) { mode in Text(mode.title).tag(mode) }
-          }
-          .pickerStyle(.segmented)
-          .labelsHidden()
-          .frame(width: 150)
-        } else {
-          Label("实时效果", systemImage: "checkmark.seal")
-            .font(.caption)
-            .foregroundStyle(.secondary)
+        Picker("画布模式", selection: $canvasMode) {
+          ForEach(DesignerCanvasMode.allCases) { mode in Text(mode.title).tag(mode) }
         }
+        .pickerStyle(.segmented)
+        .labelsHidden()
+        .frame(width: 150)
       }
       .padding(.horizontal, 4)
 
@@ -486,7 +563,29 @@ struct ThemeDesignerSheet: View {
             ThemeDesignerRenderedCanvas(draft: draft, variant: variant)
           }
         } else {
-          ThemeDesignerTaskCanvas(draft: draft)
+          ThemeDesignerTaskCanvas(
+            draft: draft,
+            canvasMode: canvasMode,
+            componentVariant: taskComponentVariant,
+            selectedLayerID: selectedLayerID,
+            onSelect: {
+              selectedLayerID = $0
+              inspectorMode = .layer
+            },
+            onBeginContinuousEdit: beginContinuousEdit,
+            onChangeGeometry: setGeometry,
+            onEndContinuousEdit: endContinuousEdit
+          )
+          .background {
+            DesignerScrollWheelCapture(
+              isEnabled: selectedLayer?.region == .taskBackground
+                && selectedLayer?.type == .image
+                && selectedLayer?.isBackground == false,
+              onBegin: beginContinuousEdit,
+              onScale: scaleSelectedLayer,
+              onEnd: endContinuousEdit
+            )
+          }
         }
       }
       .aspectRatio(
@@ -499,7 +598,7 @@ struct ThemeDesignerSheet: View {
       .clipped()
 
       HStack(spacing: 10) {
-        Image(systemName: page == .task || canvasMode == .rendered ? "checkmark.seal" : "hand.draw")
+        Image(systemName: canvasMode == .rendered ? "checkmark.seal" : "hand.draw")
         Text(canvasHint)
         Spacer()
       }
@@ -523,7 +622,8 @@ struct ThemeDesignerSheet: View {
       Divider()
 
       ScrollView {
-        if page == .task, inspectorMode == .layer {
+        if page == .task, inspectorMode == .layer,
+          selectedLayer?.region != .taskBackground {
           taskInspector
         } else {
           switch inspectorMode {
@@ -552,8 +652,8 @@ struct ThemeDesignerSheet: View {
           Button("替换", action: replaceTaskBackground)
             .controlSize(.small)
         }
-        Picker("显示方式", selection: draftBinding(\.taskMode)) {
-          ForEach(ThemeTaskMode.allCases) { mode in Text(mode.title).tag(mode) }
+        Picker("显示方式", selection: compositionTaskModeBinding) {
+          ForEach(compositionTaskModes) { mode in Text(mode.title).tag(mode) }
         }
       }
       DesignerInspectorGroup(title: "构图") {
@@ -625,7 +725,7 @@ struct ThemeDesignerSheet: View {
 
         DesignerInspectorGroup(title: "布局") {
           Picker("区域", selection: layerBinding(\.region)) {
-            ForEach(ThemeLayerRegion.allCases) { region in Text(region.title).tag(region) }
+            ForEach(layerRegionsForCurrentPage) { region in Text(region.title).tag(region) }
           }
           DesignerGeometryControls(
             geometry: geometryBinding,
@@ -897,8 +997,8 @@ struct ThemeDesignerSheet: View {
           Button("替换", action: replaceTaskBackground)
             .controlSize(.small)
         }
-        Picker("方式", selection: draftBinding(\.taskMode)) {
-          ForEach(ThemeTaskMode.allCases) { mode in Text(mode.title).tag(mode) }
+        Picker("方式", selection: compositionTaskModeBinding) {
+          ForEach(compositionTaskModes) { mode in Text(mode.title).tag(mode) }
         }
       }
     }
@@ -964,17 +1064,63 @@ struct ThemeDesignerWindowHost: View {
 }
 
 private extension ThemeDesignerSheet {
+  var layoutVariantBinding: Binding<ThemeLayoutVariant> {
+    page == .task ? $taskComponentVariant : $variant
+  }
+
+  var compositionTaskModes: [ThemeTaskMode] {
+    ThemeTaskMode.allCases.filter { $0 != .banner }
+  }
+
+  var compositionTaskModeBinding: Binding<ThemeTaskMode> {
+    Binding(
+      get: { draft.taskMode == .banner ? .ambient : draft.taskMode },
+      set: { value in
+        updateDraft {
+          let mode = value == .banner ? .ambient : value
+          $0.taskMode = mode
+          $0.composition.taskBackgroundHidden = mode == .off
+        }
+      }
+    )
+  }
+
   var selectedLayer: ThemeLayer? {
     guard let selectedLayerID else { return nil }
     return draft.composition.layer(id: selectedLayerID)
   }
 
   var editableLayers: [ThemeLayer] {
-    draft.composition.layers.filter { !$0.isBackground }
+    page == .task ? taskEditableLayers : homeEditableLayers
+  }
+
+  var homeEditableLayers: [ThemeLayer] {
+    draft.composition.layers.filter { !$0.isBackground && $0.region != .taskBackground }
+  }
+
+  var taskEditableLayers: [ThemeLayer] {
+    draft.composition.layers.filter { !$0.isBackground && $0.region == .taskBackground }
+  }
+
+  var activeLayoutVariant: ThemeLayoutVariant {
+    page == .task ? .wide : variant
+  }
+
+  var newLayerRegion: ThemeLayerRegion {
+    if page == .task { return .taskBackground }
+    if let selectedLayer, selectedLayer.region != .taskBackground { return selectedLayer.region }
+    return selectedBackgroundRegion ?? .homeHero
+  }
+
+  var layerRegionsForCurrentPage: [ThemeLayerRegion] {
+    page == .task ? [.taskBackground] : ThemeLayerRegion.allCases.filter { $0 != .taskBackground }
   }
 
   var canvasHint: String {
-    if page == .task { return "任务页预览使用与保存相同的背景构图器。" }
+    if page == .task, canvasMode == .rendered {
+      return "最终效果使用与保存相同的任务页构图器。"
+    }
+    if page == .task { return "拖动任务装饰，滚轮缩放图片；最终效果会一并烘焙。" }
     if canvasMode == .rendered { return "最终效果使用与保存相同的 Core Graphics 构图器。" }
     return selectedLayer?.type == .image
       ? "拖动移动，滚轮缩放；控制点可调整尺寸与旋转。"
@@ -1056,7 +1202,7 @@ private extension ThemeDesignerSheet {
 
   func setGeometry(layerID: String, geometry: ThemeLayerGeometry) {
     guard let index = draft.composition.layers.firstIndex(where: { $0.id == layerID }) else { return }
-    if variant == .wide {
+    if activeLayoutVariant == .wide {
       draft.composition.layers[index].wide = geometry
     } else {
       draft.composition.layers[index].compact = geometry
@@ -1070,14 +1216,14 @@ private extension ThemeDesignerSheet {
       !draft.composition.layers[index].locked,
       !draft.composition.layers[index].isBackground
     else { return }
-    var geometry = draft.composition.layers[index].geometry(for: variant)
+    var geometry = draft.composition.layers[index].geometry(for: activeLayoutVariant)
     let oldWidth = geometry.width
     let oldHeight = geometry.height
     geometry.width = min(2, max(0.001, oldWidth * factor))
     geometry.height = min(2, max(0.001, oldHeight * factor))
     geometry.x = min(1.5, max(-0.5, geometry.x + (oldWidth - geometry.width) / 2))
     geometry.y = min(1.5, max(-0.5, geometry.y + (oldHeight - geometry.height) / 2))
-    draft.composition.layers[index].setGeometry(geometry, for: variant)
+    draft.composition.layers[index].setGeometry(geometry, for: activeLayoutVariant)
   }
 
   func endContinuousEdit() {
@@ -1112,13 +1258,17 @@ private extension ThemeDesignerSheet {
   }
 
   func repairSelection() {
-    if let selectedLayerID, draft.composition.layer(id: selectedLayerID) != nil { return }
+    if let selectedLayerID,
+      let layer = draft.composition.layer(id: selectedLayerID),
+      (page == .task ? layer.region == .taskBackground : layer.region != .taskBackground) {
+      return
+    }
     selectedLayerID = editableLayers.last?.id
-    if selectedLayerID == nil { selectedBackgroundRegion = .homeBackground }
+    if selectedLayerID == nil, page == .home { selectedBackgroundRegion = .homeBackground }
   }
 
   func addImageLayer() {
-    let region = selectedLayer?.region ?? selectedBackgroundRegion ?? .homeHero
+    let region = newLayerRegion
     guard let url = model.selectThemeImage(
       title: "选择透明图片或装饰素材",
       purpose: "设计师模式「\(region.title)」新图片图层"
@@ -1143,7 +1293,7 @@ private extension ThemeDesignerSheet {
   }
 
   func addTextLayer() {
-    let region = selectedLayer?.region ?? selectedBackgroundRegion ?? .homeHero
+    let region = newLayerRegion
     let layer = ThemeLayer.text(
       "装饰文字",
       region: region,
@@ -1167,7 +1317,7 @@ private extension ThemeDesignerSheet {
   }
 
   func addShapeLayer(_ shape: ThemeLayerShape) {
-    let region = selectedLayer?.region ?? selectedBackgroundRegion ?? .homeHero
+    let region = newLayerRegion
     let layer = ThemeLayer.shape(
       shape,
       region: region,
@@ -1203,12 +1353,12 @@ private extension ThemeDesignerSheet {
 
   func removeSelectedLayer() {
     guard let selectedLayerID else { return }
-    let index = draft.composition.layers.firstIndex { $0.id == selectedLayerID } ?? 0
+    let pageIndex = editableLayers.firstIndex { $0.id == selectedLayerID } ?? 0
     updateDraft { $0.composition.remove(id: selectedLayerID) }
     let remainingLayers = editableLayers
-    let nextIndex = min(index, max(0, remainingLayers.count - 1))
+    let nextIndex = min(pageIndex, max(0, remainingLayers.count - 1))
     self.selectedLayerID = remainingLayers.isEmpty ? nil : remainingLayers[nextIndex].id
-    if self.selectedLayerID == nil { selectedBackgroundRegion = .homeBackground }
+    if self.selectedLayerID == nil, page == .home { selectedBackgroundRegion = .homeBackground }
   }
 
   func presentLayerLimitNotice() {
@@ -1225,18 +1375,24 @@ private extension ThemeDesignerSheet {
 
   func moveSelectedLayerUp() {
     guard let selectedLayerID,
-      let index = draft.composition.layers.firstIndex(where: { $0.id == selectedLayerID }),
-      index < draft.composition.layers.count - 1
+      let pageIndex = editableLayers.firstIndex(where: { $0.id == selectedLayerID }),
+      pageIndex < editableLayers.count - 1,
+      let destination = draft.composition.layers.firstIndex(where: {
+        $0.id == editableLayers[pageIndex + 1].id
+      })
     else { return }
-    updateDraft { $0.composition.move(id: selectedLayerID, to: index + 1) }
+    updateDraft { $0.composition.move(id: selectedLayerID, to: destination) }
   }
 
   func moveSelectedLayerDown() {
     guard let selectedLayerID,
-      let index = draft.composition.layers.firstIndex(where: { $0.id == selectedLayerID }),
-      index > 0
+      let pageIndex = editableLayers.firstIndex(where: { $0.id == selectedLayerID }),
+      pageIndex > 0,
+      let destination = draft.composition.layers.firstIndex(where: {
+        $0.id == editableLayers[pageIndex - 1].id
+      })
     else { return }
-    updateDraft { $0.composition.move(id: selectedLayerID, to: index - 1) }
+    updateDraft { $0.composition.move(id: selectedLayerID, to: destination) }
   }
 
   func toggleLayerVisibility(_ id: String) {
@@ -1258,10 +1414,10 @@ private extension ThemeDesignerSheet {
       let index = draft.composition.layers.firstIndex(where: { $0.id == selectedLayerID })
     else { return }
     updateDraft { next in
-      var geometry = next.composition.layers[index].geometry(for: variant)
+      var geometry = next.composition.layers[index].geometry(for: activeLayoutVariant)
       geometry.x = (1 - geometry.width) / 2
       geometry.y = (1 - geometry.height) / 2
-      next.composition.layers[index].setGeometry(geometry, for: variant)
+      next.composition.layers[index].setGeometry(geometry, for: activeLayoutVariant)
     }
   }
 
@@ -1292,13 +1448,17 @@ private extension ThemeDesignerSheet {
         automaticFocus: true,
         effects: previous.effects
       )
+      $0.composition.taskBackgroundHidden = false
+      if $0.taskMode == .off { $0.taskMode = .ambient }
     }
   }
 
   func save(apply: Bool) {
+    var savedDraft = draft.normalized
+    if savedDraft.taskMode == .banner { savedDraft.taskMode = .ambient }
     Task {
       await model.saveCompositionEditor(
-        draft: draft.normalized,
+        draft: savedDraft,
         origin: session.origin,
         apply: apply
       )
@@ -1327,12 +1487,12 @@ private extension ThemeDesignerSheet {
 
   var geometryBinding: Binding<ThemeLayerGeometry> {
     Binding(
-      get: { selectedLayer?.geometry(for: variant) ?? ThemeLayerGeometry() },
+      get: { selectedLayer?.geometry(for: activeLayoutVariant) ?? ThemeLayerGeometry() },
       set: { value in
         guard let selectedLayerID else { return }
         updateDraft { next in
           guard let index = next.composition.layers.firstIndex(where: { $0.id == selectedLayerID }) else { return }
-          next.composition.layers[index].setGeometry(value, for: variant)
+          next.composition.layers[index].setGeometry(value, for: activeLayoutVariant)
         }
       }
     )
@@ -1340,9 +1500,9 @@ private extension ThemeDesignerSheet {
 
   var cropEnabledBinding: Binding<Bool> {
     Binding(
-      get: { selectedLayer?.geometry(for: variant).crop != nil },
+      get: { selectedLayer?.geometry(for: activeLayoutVariant).crop != nil },
       set: { enabled in
-        var geometry = selectedLayer?.geometry(for: variant) ?? ThemeLayerGeometry()
+        var geometry = selectedLayer?.geometry(for: activeLayoutVariant) ?? ThemeLayerGeometry()
         geometry.crop = enabled ? ThemeLayerCrop() : nil
         geometryBinding.wrappedValue = geometry
       }
@@ -1351,9 +1511,9 @@ private extension ThemeDesignerSheet {
 
   func cropBinding(_ keyPath: WritableKeyPath<ThemeLayerCrop, Double>) -> Binding<Double> {
     Binding(
-      get: { selectedLayer?.geometry(for: variant).crop?[keyPath: keyPath] ?? 0 },
+      get: { selectedLayer?.geometry(for: activeLayoutVariant).crop?[keyPath: keyPath] ?? 0 },
       set: { value in
-        var geometry = selectedLayer?.geometry(for: variant) ?? ThemeLayerGeometry()
+        var geometry = selectedLayer?.geometry(for: activeLayoutVariant) ?? ThemeLayerGeometry()
         var crop = geometry.crop ?? ThemeLayerCrop()
         crop[keyPath: keyPath] = value
         geometry.crop = crop.normalized
@@ -1629,6 +1789,7 @@ private extension ThemeLayerRegion {
     case .sidebar: return "sidebar.left"
     case .homeHeaderBadge: return "rectangle.topthird.inset.filled"
     case .composerCornerDecal: return "seal"
+    case .taskBackground: return "bubble.left.and.bubble.right"
     }
   }
 
@@ -1642,6 +1803,8 @@ private extension ThemeLayerRegion {
       return .composer
     case .sidebar:
       return .sidebar
+    case .taskBackground:
+      return .composer
     }
   }
 }
@@ -1802,6 +1965,7 @@ private struct DesignerBackgroundRow: View {
 
 private struct DesignerTaskBackgroundCard: View {
   let fileName: String
+  let isHidden: Bool
   let onReplace: () -> Void
 
   var body: some View {
@@ -1812,7 +1976,7 @@ private struct DesignerTaskBackgroundCard: View {
       VStack(alignment: .leading, spacing: 2) {
         Text("页面背景")
           .font(.caption.weight(.semibold))
-        Text(fileName)
+        Text(isHidden ? "背景图片已隐藏" : fileName)
           .font(.caption2)
           .foregroundStyle(.secondary)
           .lineLimit(1)
@@ -2211,9 +2375,18 @@ private struct ThemeDesignerLiveArtwork: View {
 
 private struct ThemeDesignerTaskCanvas: View {
   let draft: ThemeCompositionDraft
+  let canvasMode: DesignerCanvasMode
+  let componentVariant: ThemeLayoutVariant
+  let selectedLayerID: String?
+  let onSelect: (String) -> Void
+  let onBeginContinuousEdit: () -> Void
+  let onChangeGeometry: (String, ThemeLayerGeometry) -> Void
+  let onEndContinuousEdit: () -> Void
 
   @State private var backgroundImage: CGImage?
+  @State private var componentImages: [ThemeLayerRegion: CGImage] = [:]
   @State private var renderError: String?
+  @State private var isRendering = false
 
   var body: some View {
     GeometryReader { proxy in
@@ -2231,9 +2404,26 @@ private struct ThemeDesignerTaskCanvas: View {
           .frame(width: mainRect.width, height: mainRect.height)
           .position(x: mainRect.midX, y: mainRect.midY)
 
+        if canvasMode == .edit {
+          ThemeDesignerLiveArtwork(
+            draft: draft,
+            variant: .wide,
+            region: .taskBackground,
+            selectedLayerID: selectedLayerID,
+            onSelect: onSelect,
+            onBeginContinuousEdit: onBeginContinuousEdit,
+            onChangeGeometry: onChangeGeometry,
+            onEndContinuousEdit: onEndContinuousEdit
+          )
+          .frame(width: mainRect.width, height: mainRect.height)
+          .position(x: mainRect.midX, y: mainRect.midY)
+        }
+
         DesignerNativeSidebar(
           colors: draft.palette.colors,
-          style: draft.components.sidebar
+          style: draft.components.sidebar,
+          artwork: canvasMode == .rendered ? componentImages[.sidebar] : nil,
+          liveArtwork: liveComponentArtwork(in: .sidebar)
         )
           .frame(width: sidebarWidth, height: proxy.size.height)
           .position(x: sidebarWidth / 2, y: proxy.size.height / 2)
@@ -2246,11 +2436,16 @@ private struct ThemeDesignerTaskCanvas: View {
           .frame(width: mainRect.width * 0.68, height: proxy.size.height * 0.63)
           .position(x: mainRect.midX, y: proxy.size.height * 0.46)
 
-        DesignerComposerMock(colors: draft.palette.colors, style: draft.components.composer)
+        DesignerComposerMock(
+          colors: draft.palette.colors,
+          style: draft.components.composer,
+          artwork: canvasMode == .rendered ? componentImages[.composer] : nil,
+          liveArtwork: liveComponentArtwork(in: .composer)
+        )
           .frame(width: mainRect.width * 0.72, height: proxy.size.height * 0.15)
           .position(x: mainRect.midX, y: proxy.size.height * 0.88)
 
-        if backgroundImage == nil, renderError == nil, draft.taskMode != .off {
+        if isRendering, renderError == nil {
           ProgressView()
             .controlSize(.small)
             .position(x: mainRect.midX, y: mainRect.midY)
@@ -2266,57 +2461,102 @@ private struct ThemeDesignerTaskCanvas: View {
             .position(x: mainRect.midX, y: mainRect.midY)
         }
       }
+      .coordinateSpace(name: "designer-canvas")
       .clipped()
     }
-    .task(id: draft) { await renderBackground() }
+    .task(id: TaskCanvasPreviewKey(
+      draft: draft,
+      canvasMode: canvasMode,
+      componentVariant: componentVariant
+    )) {
+      await renderPreview()
+    }
   }
 
   @ViewBuilder private var taskBackground: some View {
-    if draft.taskMode == .off {
+    if draft.taskMode == .off && draft.composition.taskBackgroundHidden != true {
       Color(designerHex: draft.palette.colors.background)
     } else if let backgroundImage {
       Image(decorative: backgroundImage, scale: 1)
         .resizable()
         .aspectRatio(contentMode: .fill)
-        .opacity(draft.taskMode == .banner ? 0.78 : 1)
-        .overlay {
-          if draft.taskMode == .banner {
-            LinearGradient(
-              colors: [.clear, Color(designerHex: draft.palette.colors.background)],
-              startPoint: .top,
-              endPoint: .bottom
-            )
-          }
-        }
         .clipped()
     } else {
       Color.clear
     }
   }
 
+  private func liveComponentArtwork(in region: ThemeLayerRegion) -> AnyView? {
+    guard canvasMode == .edit else { return nil }
+    return AnyView(ThemeDesignerLiveArtwork(
+      draft: draft,
+      variant: componentVariant,
+      region: region,
+      selectedLayerID: selectedLayerID,
+      onSelect: onSelect,
+      onBeginContinuousEdit: onBeginContinuousEdit,
+      onChangeGeometry: onChangeGeometry,
+      onEndContinuousEdit: onEndContinuousEdit
+    ))
+  }
+
   @MainActor
-  private func renderBackground() async {
+  private func renderPreview() async {
     backgroundImage = nil
+    componentImages = [:]
     renderError = nil
-    guard draft.taskMode != .off else { return }
+    isRendering = true
+    defer { isRendering = false }
     do {
       try await Task.sleep(for: .milliseconds(160))
       try Task.checkCancellation()
       let source = draft
+      let mode = canvasMode
+      let previewVariant = componentVariant
       let task = Task.detached(priority: .userInitiated) {
-        try ThemeCompositionRenderer().previewTaskImage(
-          for: source,
-          maximumPixelSize: 1200,
-          cancellationCheck: { try Task.checkCancellation() }
+        let renderer = ThemeCompositionRenderer()
+        let background: CGImage?
+        if source.taskMode == .off && source.composition.taskBackgroundHidden != true {
+          background = nil
+        } else {
+          background = try renderer.previewTaskImage(
+            for: source,
+            includeLayers: mode == .rendered,
+            maximumPixelSize: 1200,
+            cancellationCheck: { try Task.checkCancellation() }
+          )
+        }
+
+        var components: [ThemeLayerRegion: CGImage] = [:]
+        if mode == .rendered {
+          for region in [ThemeLayerRegion.sidebar, .composer] {
+            guard ThemeCompositionRenderer.hasRenderableLayers(
+              in: source.composition,
+              variant: previewVariant,
+              region: region
+            ) else { continue }
+            components[region] = try renderer.previewImage(
+              for: source,
+              variant: previewVariant,
+              region: region,
+              maximumPixelSize: 1200,
+              cancellationCheck: { try Task.checkCancellation() }
+            )
+          }
+        }
+        return TaskCanvasRenderedPreview(
+          background: background,
+          componentImages: components
         )
       }
-      let image = try await withTaskCancellationHandler {
+      let rendered = try await withTaskCancellationHandler {
         try await task.value
       } onCancel: {
         task.cancel()
       }
       try Task.checkCancellation()
-      backgroundImage = image
+      backgroundImage = rendered.background
+      componentImages = rendered.componentImages
     } catch is CancellationError {
       return
     } catch {
@@ -2324,6 +2564,17 @@ private struct ThemeDesignerTaskCanvas: View {
       renderError = error.localizedDescription
     }
   }
+}
+
+private struct TaskCanvasRenderedPreview {
+  let background: CGImage?
+  let componentImages: [ThemeLayerRegion: CGImage]
+}
+
+private struct TaskCanvasPreviewKey: Hashable {
+  let draft: ThemeCompositionDraft
+  let canvasMode: DesignerCanvasMode
+  let componentVariant: ThemeLayoutVariant
 }
 
 private struct ThemeDesignerRenderedCanvas: View {
@@ -2444,6 +2695,9 @@ private struct ThemeDesignerRenderedCanvas: View {
         let renderer = ThemeCompositionRenderer()
         var result: [ThemeLayerRegion: CGImage] = [:]
         for region in ThemeLayerRegion.allCases {
+          // The task canvas owns this route's final preview. Rendering it here
+          // would do work for an image that the home canvas never displays.
+          if region == .taskBackground { continue }
           try Task.checkCancellation()
           let hasLayer = ThemeCompositionRenderer.hasRenderableLayers(
             in: source.composition,
@@ -2583,6 +2837,7 @@ private struct DesignerCanvasLayout {
     case .sidebar: return sidebar
     case .homeHeaderBadge: return headerBadge
     case .composerCornerDecal: return composerDecal
+    case .taskBackground: return main
     }
   }
 }
@@ -2621,8 +2876,8 @@ private struct DesignerPlacedLayer: View {
       }
     }
     .frame(width: frame.width, height: frame.height)
-    .position(x: frame.midX, y: frame.midY)
     .rotationEffect(.degrees(geometry.rotation))
+    .position(x: frame.midX, y: frame.midY)
     .blendMode(layer.blend.swiftUIBlendMode)
     .opacity(layer.opacity)
     .shadow(
@@ -2641,25 +2896,13 @@ private struct DesignerPlacedLayer: View {
     case .image:
       DesignerLayerImage(path: layer.asset, crop: geometry.crop)
     case .text:
-      Text(layer.text ?? "Text")
-        .font(designerFont)
-        .foregroundStyle(Color(designerHex: layer.color ?? "#20252B"))
-        .multilineTextAlignment((layer.alignment ?? .left).swiftUIAlignment)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: (layer.alignment ?? .left).frameAlignment)
-        .clipped()
+      DesignerTextLayerPreview(
+        layer: layer,
+        geometry: geometry,
+        projection: projection
+      )
     case .shape:
       DesignerShapeLayer(layer: layer, projection: projection)
-    }
-  }
-
-  private var designerFont: Font {
-    let sourcePointSize = max(8, projection.sourceSize.height * CGFloat(layer.fontSize ?? 0.08))
-    let size = sourcePointSize * projection.scale
-    switch layer.font ?? .sans {
-    case .sans: return .system(size: size, weight: .semibold)
-    case .rounded: return .system(size: size, weight: .semibold, design: .rounded)
-    case .serif: return .system(size: size, weight: .semibold, design: .serif)
-    case .mono: return .system(size: size, weight: .semibold, design: .monospaced)
     }
   }
 
@@ -2775,6 +3018,107 @@ private struct DesignerLayerImage: View {
       guard let path else { image = nil; return }
       image = await loadDesignerLayerImage(at: URL(fileURLWithPath: path))
     }
+  }
+}
+
+private struct DesignerTextLayerPreview: View {
+  let layer: ThemeLayer
+  let geometry: ThemeLayerGeometry
+  let projection: ThemeCompositionPreviewProjection
+
+  @State private var image: CGImage?
+
+  var body: some View {
+    Group {
+      if let image {
+        Image(decorative: image, scale: 1)
+          .resizable()
+          .interpolation(.high)
+          .aspectRatio(contentMode: .fill)
+      } else {
+        Color.clear
+      }
+    }
+    .clipped()
+    .task(id: previewKey) {
+      await renderText()
+    }
+  }
+
+  private var previewKey: DesignerTextLayerPreviewKey {
+    DesignerTextLayerPreviewKey(
+      layer: layer,
+      geometry: geometry,
+      referenceCanvasSize: projection.sourceSize,
+      outputCanvasSize: projection.canvasRect.size
+    )
+  }
+
+  @MainActor
+  private func renderText() async {
+    image = nil
+    let source = layer
+    let sourceGeometry = geometry
+    let referenceCanvasSize = projection.sourceSize
+    let outputCanvasSize = projection.canvasRect.size
+    let task = Task.detached(priority: .userInitiated) {
+      try ThemeCompositionRenderer().previewTextLayer(
+        source,
+        geometry: sourceGeometry,
+        referenceCanvasSize: referenceCanvasSize,
+        outputCanvasSize: outputCanvasSize,
+        cancellationCheck: { try Task.checkCancellation() }
+      )
+    }
+    do {
+      let result = try await withTaskCancellationHandler {
+        try await task.value
+      } onCancel: {
+        task.cancel()
+      }
+      guard !Task.isCancelled else { return }
+      image = result
+    } catch is CancellationError {
+      return
+    } catch {
+      guard !Task.isCancelled else { return }
+      image = nil
+    }
+  }
+}
+
+private struct DesignerTextLayerPreviewKey: Hashable {
+  let id: String
+  let text: String?
+  let font: ThemeLayerFont?
+  let color: String?
+  let fontSize: Double?
+  let alignment: ThemeLayerTextAlignment?
+  let width: Double
+  let height: Double
+  let referenceWidth: CGFloat
+  let referenceHeight: CGFloat
+  let outputWidth: CGFloat
+  let outputHeight: CGFloat
+
+  init(
+    layer: ThemeLayer,
+    geometry: ThemeLayerGeometry,
+    referenceCanvasSize: CGSize,
+    outputCanvasSize: CGSize
+  ) {
+    id = layer.id
+    text = layer.text
+    font = layer.font
+    color = layer.color
+    fontSize = layer.fontSize
+    alignment = layer.alignment
+    width = geometry.width
+    height = geometry.height
+    referenceWidth = referenceCanvasSize.width
+    referenceHeight = referenceCanvasSize.height
+    outputWidth = outputCanvasSize.width
+    outputHeight = outputCanvasSize.height
   }
 }
 

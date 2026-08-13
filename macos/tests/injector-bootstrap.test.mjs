@@ -315,6 +315,7 @@ try {
     },
     composition: {
       template: "neonStage",
+      taskBackgroundHidden: true,
       layers: [{
         id: "editable-source",
         type: "image",
@@ -339,7 +340,11 @@ try {
   assert.equal(result.kind, "composition");
   assert.equal(result.variants.wide.decorations.homeHeaderBadge.motion, "float");
   assert.equal(result.components.layout.heroHeight, 380);
-  assert.deepEqual(result.composition, { template: "neonStage" }, "editable source layers must not enter the renderer payload");
+  assert.deepEqual(
+    result.composition,
+    { template: "neonStage", taskBackgroundHidden: true },
+    "Only the task-background visibility contract, never editable source layers, may enter the renderer payload."
+  );
   assert.equal(typeof result.artworkVariants.wide.roles.homeHero, "string");
   assert.equal(typeof result.artworkVariants.wide.roles.suggestionCards, "string");
   assert.equal(typeof result.artworkVariants.compact.roles.composer, "string");

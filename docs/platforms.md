@@ -143,6 +143,7 @@ macOS 2.0.0 的设计师主题使用 `schemaVersion: 2` 和 `kind: "composition"
 - 首页图层按 `homeBackground | homeHero | suggestionCards | composer | sidebar` 分区。每个分区可单独指定一张背景图；宽屏与紧凑 variant 会分别生成对应运行素材，后三项没有可见图层时保持可选并不注入空背景。
 - 根级 `taskBackground` 保存可继续编辑的任务页源图、焦点、缩放和画面效果。设计师保存请求必须提供该对象；落盘主题允许整体缺失，以兼容早期本地 v2 主题。
 - `artworks.taskBackground` 保存 Core Graphics 已裁切、调色并压缩后的运行输出，其 `focusX/focusY/zoom` 固定为 `0.5/0.5/1`，画面效果固定为中性值。injector 只消费该运行输出，不读取根级源图，避免重复裁切、调色或压缩。
+- `composition.taskBackgroundHidden` 是可选布尔值。设计师选择“隐藏背景”时写入 `true`：构图器只跳过任务页源图及其遮罩，仍会烘焙任务页图片、文字和形状图层。缺失该字段的早期 v2 主题继续保持原有 `taskMode: off` 行为，即隐藏整张已烘焙任务画面。
 - 根级源图单文件最多 50 MB，不计入 32 MB 运行素材总额；运行输出仍执行单文件 16 MB、总计 32 MB 的限制。源图字段存在但引用越界、符号链接逃逸或文件缺失时，主题会被拒绝，而不是静默回退。
 
 ### 平台差异

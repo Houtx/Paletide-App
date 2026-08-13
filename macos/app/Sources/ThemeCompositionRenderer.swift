@@ -120,6 +120,7 @@ final class ThemeCompositionRenderer {
     region: ThemeLayerRegion
   ) -> CGSize {
     switch (variant, region) {
+    case (_, .taskBackground): return taskBackgroundSize
     case (.wide, .homeBackground): return CGSize(width: 2560, height: 1440)
     case (.wide, .homeHero): return CGSize(width: 2560, height: 640)
     case (.wide, .suggestionCards): return CGSize(width: 1440, height: 320)
@@ -162,6 +163,8 @@ final class ThemeCompositionRenderer {
 
   func previewTaskImage(
     for source: ThemeCompositionDraft,
+    assetRootURL: URL? = nil,
+    includeLayers: Bool = true,
     maximumPixelSize: CGFloat = 1400,
     cancellationCheck: () throws -> Void = {}
   ) throws -> CGImage {
@@ -174,6 +177,8 @@ final class ThemeCompositionRenderer {
         width: max(1, (naturalSize.width * scale).rounded()),
         height: max(1, (naturalSize.height * scale).rounded())
       ),
+      assetRootURL: assetRootURL,
+      includeLayers: includeLayers,
       cancellationCheck: cancellationCheck
     )
   }
@@ -206,6 +211,45 @@ final class ThemeCompositionRenderer {
       assetRootURL: assetRootURL,
       cancellationCheck: cancellationCheck
     )
+  }
+
+  // The edit canvas uses this same text draw path as the saved composition.
+  // Keeping a text layer local makes it cheap to refresh while it is dragged.
+  func previewTextLayer(
+    _ source: ThemeLayer,
+    geometry: ThemeLayerGeometry,
+    referenceCanvasSize: CGSize,
+    outputCanvasSize: CGSize,
+    cancellationCheck: () throws -> Void = {}
+  ) throws -> CGImage? {
+    try cancellationCheck()
+    let layer = source.normalized
+    guard layer.type == .text, !geometry.hidden, layer.visible, layer.opacity > 0,
+      referenceCanvasSize.width.isFinite, referenceCanvasSize.height.isFinite,
+      outputCanvasSize.width.isFinite, outputCanvasSize.height.isFinite,
+      referenceCanvasSize.width > 0, referenceCanvasSize.height > 0,
+      outputCanvasSize.width > 0, outputCanvasSize.height > 0
+    else { return nil }
+
+    let size = CGSize(
+      width: max(1, (CGFloat(geometry.width) * outputCanvasSize.width).rounded()),
+      height: max(1, (CGFloat(geometry.height) * outputCanvasSize.height).rounded())
+    )
+    guard let context = makeContext(size: size) else {
+      throw ThemeCompositionRendererError.cannotCreateContext
+    }
+    drawText(
+      layer,
+      in: CGRect(origin: .zero, size: size),
+      referenceCanvasSize: referenceCanvasSize,
+      outputCanvasSize: outputCanvasSize,
+      context: context
+    )
+    try cancellationCheck()
+    guard let image = context.makeImage() else {
+      throw ThemeCompositionRendererError.cannotCreateContext
+    }
+    return image
   }
 
   func render(
@@ -332,6 +376,8 @@ final class ThemeCompositionRenderer {
     let taskImage = try renderTaskBackground(
       draft: draft,
       size: Self.taskBackgroundSize,
+      assetRootURL: assetRootURL,
+      includeLayers: true,
       cancellationCheck: cancellationCheck
     )
     let taskURL = try write(taskImage, name: "task-background.jpg", format: .jpeg)
@@ -399,6 +445,8 @@ final class ThemeCompositionRenderer {
   private func renderTaskBackground(
     draft: ThemeCompositionDraft,
     size: CGSize,
+    assetRootURL: URL?,
+    includeLayers: Bool,
     cancellationCheck: () throws -> Void
   ) throws -> CGImage {
     try cancellationCheck()
@@ -410,43 +458,62 @@ final class ThemeCompositionRenderer {
       fallback: CGColor(gray: 0.96, alpha: 1)
     ))
     context.fill(CGRect(origin: .zero, size: size))
-    let artwork = draft.taskBackground.normalized
-    let source = try loadImage(
-      at: artwork.imageURL,
-      cancellationCheck: cancellationCheck
-    )
-    let effects = artwork.effects ?? draft.effects?.artwork ?? .legacy
-    let processed = try processedImage(
-      source,
-      effects: effects,
-      cancellationCheck: cancellationCheck
-    )
-    try cancellationCheck()
-    let zoom = ThemeArtworkZoom.clamp(artwork.zoom)
-    let scale = max(size.width / CGFloat(processed.width), size.height / CGFloat(processed.height)) * zoom
-    let renderedWidth = CGFloat(processed.width) * scale
-    let renderedHeight = CGFloat(processed.height) * scale
-    let focusX = CGFloat(ThemeColorCodec.clampUnit(artwork.focusX))
-    let focusY = CGFloat(ThemeColorCodec.clampUnit(artwork.focusY))
-    let proposedX = size.width / 2 - renderedWidth * focusX
-    let proposedY = size.height / 2 - renderedHeight * (1 - focusY)
-    let originX = min(0, max(size.width - renderedWidth, proposedX))
-    let originY = min(0, max(size.height - renderedHeight, proposedY))
-    context.saveGState()
-    context.setAlpha(CGFloat(effects.normalized.opacity))
-    context.interpolationQuality = .high
-    context.draw(
-      processed,
-      in: CGRect(x: originX, y: originY, width: renderedWidth, height: renderedHeight)
-    )
-    context.restoreGState()
-    if effects.normalized.scrim > 0 {
-      context.setFillColor(CGColor(
-        gray: 0,
-        alpha: CGFloat(effects.normalized.scrim)
-      ))
-      context.fill(CGRect(origin: .zero, size: size))
+    if draft.composition.taskBackgroundHidden != true {
+      let artwork = draft.taskBackground.normalized
+      let source = try loadImage(
+        at: artwork.imageURL,
+        cancellationCheck: cancellationCheck
+      )
+      let effects = artwork.effects ?? draft.effects?.artwork ?? .legacy
+      let processed = try processedImage(
+        source,
+        effects: effects,
+        cancellationCheck: cancellationCheck
+      )
+      try cancellationCheck()
+      let zoom = ThemeArtworkZoom.clamp(artwork.zoom)
+      let scale = max(size.width / CGFloat(processed.width), size.height / CGFloat(processed.height)) * zoom
+      let renderedWidth = CGFloat(processed.width) * scale
+      let renderedHeight = CGFloat(processed.height) * scale
+      let focusX = CGFloat(ThemeColorCodec.clampUnit(artwork.focusX))
+      let focusY = CGFloat(ThemeColorCodec.clampUnit(artwork.focusY))
+      let proposedX = size.width / 2 - renderedWidth * focusX
+      let proposedY = size.height / 2 - renderedHeight * (1 - focusY)
+      let originX = min(0, max(size.width - renderedWidth, proposedX))
+      let originY = min(0, max(size.height - renderedHeight, proposedY))
+      context.saveGState()
+      context.setAlpha(CGFloat(effects.normalized.opacity))
+      context.interpolationQuality = .high
+      context.draw(
+        processed,
+        in: CGRect(x: originX, y: originY, width: renderedWidth, height: renderedHeight)
+      )
+      context.restoreGState()
+      if effects.normalized.scrim > 0 {
+        context.setFillColor(CGColor(
+          gray: 0,
+          alpha: CGFloat(effects.normalized.scrim)
+        ))
+        context.fill(CGRect(origin: .zero, size: size))
+      }
     }
+    if includeLayers {
+      for layer in draft.composition.layers where layer.region == .taskBackground && layer.visible {
+        try cancellationCheck()
+        let geometry = layer.wide
+        guard !geometry.hidden, layer.opacity > 0 else { continue }
+        try draw(
+          layer: layer,
+          geometry: geometry,
+          in: context,
+          canvasSize: size,
+          referenceCanvasSize: Self.taskBackgroundSize,
+          assetRootURL: assetRootURL,
+          cancellationCheck: cancellationCheck
+        )
+      }
+    }
+    try cancellationCheck()
     guard let image = context.makeImage() else {
       throw ThemeCompositionRendererError.cannotCreateContext
     }

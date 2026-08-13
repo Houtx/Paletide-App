@@ -60,6 +60,19 @@ fi
 /usr/bin/grep -F -q '.disabled(model.pendingCompositionEditor != nil)' \
   "$ROOT/app/Sources/Views.swift"
 
+# Rotate each designer layer in its local coordinate space before placing its
+# center on the canvas. Reversing these modifiers makes a layer orbit the canvas.
+if ! /usr/bin/awk '
+  /^private struct DesignerPlacedLayer: View/ { inside = 1; next }
+  /^private struct DesignerLayerImage: View/ { inside = 0 }
+  inside && /\.rotationEffect\(\.degrees\(geometry\.rotation\)\)/ { rotation = NR }
+  inside && /\.position\(x: frame\.midX, y: frame\.midY\)/ { position = NR }
+  END { exit !(rotation && position && rotation < position) }
+' "$ROOT/app/Sources/ThemeDesignerViews.swift"; then
+  printf 'Designer layers must rotate locally before canvas positioning.\n' >&2
+  exit 1
+fi
+
 if /usr/bin/grep -n -E 'Codex Dream Skin|CODEX DREAM SKIN|DREAM SKIN ONLINE' \
   "$ROOT/app/Info.plist" \
   "$ROOT/app/Sources/PaletideApp.swift" \
