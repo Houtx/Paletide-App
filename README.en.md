@@ -18,17 +18,36 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Houtx/Paletide-App"><code>Houtx/Paletide-App</code></a>
+  <a href="https://paletide.haoyunqiankun.com/">Website</a> ·
+  <a href="https://github.com/Houtx/Paletide-App-Public-Release/releases/latest/download/paletide-macos.dmg">Download for macOS</a> ·
+  <a href="https://github.com/Houtx/Paletide-App">Source on GitHub</a>
 </p>
 
-## Get the source
+## Download & source
 
-The GitHub repository is [`Houtx/Paletide-App`](https://github.com/Houtx/Paletide-App) and is currently private. Sign in with an authorized GitHub account before cloning it:
+Paletide is open source under the [MIT License](./LICENSE). The currently
+supported product is for **macOS 13 or later** on both Apple Silicon and Intel
+Macs.
+
+- Website: [`paletide.haoyunqiankun.com`](https://paletide.haoyunqiankun.com/)
+- Latest macOS DMG: [permanent download URL](https://github.com/Houtx/Paletide-App-Public-Release/releases/latest/download/paletide-macos.dmg)
+- Source: [`Houtx/Paletide-App`](https://github.com/Houtx/Paletide-App)
+
+The current public DMG is not signed with an Apple Developer ID or notarized.
+On first launch, macOS may require **System Settings > Privacy & Security > Open
+Anyway**. Do not disable system-wide security protections to bypass this prompt.
+
+Clone the public repository directly:
 
 ```bash
 git clone https://github.com/Houtx/Paletide-App.git
 cd Paletide-App
 ```
+
+> [!IMPORTANT]
+> `windows/` contains an unfinished early implementation retained for future
+> development. It is not a currently supported product, has no public installer,
+> and should not be assumed to work or match the macOS feature set.
 
 ## Bundled themes
 
@@ -57,16 +76,6 @@ cd macos
   --id preset-romantic-rose
 ```
 
-Windows has a persistent local theme store and system-tray controls. Its
-compatibility implementation remains on the single-image workflow and does not
-yet include the macOS 1.6.0 three-image editor. For the first repo-based setup,
-use the scripts below; their filenames are retained for `legacy compatibility`:
-
-```powershell
-powershell -ExecutionPolicy Bypass -File .\windows\scripts\install-dream-skin.ps1
-powershell -ExecutionPolicy Bypass -File .\windows\scripts\start-dream-skin.ps1
-```
-
 On macOS, the default Standard Theme Studio starts with one image across all
 three artwork slots, then lets each slot be replaced, cropped, color-adjusted,
 and paired with glass, glow, and lightweight motion effects. Paletide 2.0 also
@@ -85,36 +94,37 @@ users remain responsible for copyright, likeness, font, and trademark clearance.
 - **Theme Studio** — Edit or duplicate themes with independent artwork adjustments, automatic or manual palettes, glass materials, and bounded motion effects.
 - **Live preview** — Inspect home/task and light/dark states without changing the running Codex theme until explicitly applied.
 - **Backward compatible** — Existing single-image themes automatically reuse that image for all three roles.
-- **Saved themes** — Switch local themes from the macOS menu bar or Windows system tray.
+- **Saved themes** — Save, edit, duplicate, and switch local themes in the native macOS app.
 - **Restorable** — One-click restore to the stock look.
 - **Safer path** — Local-loopback CDP inject only. No official binary or signature changes.
 
 ## Quick start
 
-Platform scripts are ready. Paletide's primary product is the native macOS app;
-the Windows directory remains as a compatibility implementation.
+Download the native macOS app for regular use. Platform status in this repository:
 
-| Platform | Dir | Entry |
-|------|------|------|
-| Apple Silicon / Intel Mac | [`macos/`](./macos/) | `Paletide.app` (recommended) |
-| Windows | [`windows/`](./windows/) | `legacy compatibility`: `scripts/install-dream-skin.ps1` → `start-dream-skin.ps1` |
+| Platform | Status | Directory / entry |
+|---|---|---|
+| macOS 13+ (Apple Silicon / Intel) | Supported | [`macos/`](./macos/) · `Paletide.app` |
+| Windows | Unfinished and unsupported | [`windows/`](./windows/) · future-development reference only |
 
 More detail:
 
 - Mac: [`macos/README.md`](./macos/README.md)
-- Windows: [`windows/SKILL.md`](./windows/SKILL.md)
+- Windows future-development reference: [`windows/SKILL.md`](./windows/SKILL.md)
 - Paths: [`docs/platforms.md`](./docs/platforms.md)
 - Copy-ready reference prompt guide: [`docs/reference-background-prompt-guide.en.md`](./docs/reference-background-prompt-guide.en.md)
 - Project notes: [`docs/PROJECT.md`](./docs/PROJECT.md)
 
-Official macOS artifacts use `paletide-macos-v<version>.dmg` and
-`paletide-macos-v<version>.zip`. Historical scripts and local data directories
-remain compatible, but they are not the current product name.
+The public download always targets `paletide-macos.dmg` from the public release
+repository's latest release. Source-built artifacts may include a version in
+their filename. Historical scripts and local data directories remain compatible,
+but they are not the current product name.
 
 ## Feedback & contributions
 
 - **Issues:** Use the [issue templates](./.github/ISSUE_TEMPLATE/) (bug / feature). Blank issues are disabled. Please try Verify / Restore self-checks before filing bugs.
 - **PRs:** Follow the [PR template](./.github/pull_request_template.md) — describe the change and tick the self-checks you actually ran (e.g. `macos/tests/run-tests.sh`, verify / restore).
+- **Security:** Follow the [security policy](./.github/SECURITY.md) and report vulnerabilities privately through GitHub. Do not put exploit details, license codes, or unsanitized diagnostics in a public issue.
 
 ## Safety
 
@@ -124,7 +134,7 @@ remain compatible, but they are not the current product name.
 
 ## License
 
-- See [`LICENSE`](./LICENSE) (MIT) and [`macos/NOTICE.md`](./macos/NOTICE.md)
+- Source code and reviewed project assets listed in the manifest are open source under [`LICENSE`](./LICENSE) (MIT); see [`macos/NOTICE.md`](./macos/NOTICE.md) for additional notices.
 - Unofficial; Codex and related rights belong to their owners.
 - Bundled visuals must be listed and commercially reviewed in [`macos/ASSET_MANIFEST.json`](./macos/ASSET_MANIFEST.json); user-imported artwork is not licensed with the software.
 
