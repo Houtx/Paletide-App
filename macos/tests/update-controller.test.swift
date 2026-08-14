@@ -96,7 +96,7 @@ struct UpdateControllerTests {
   private static func testSemanticVersions() {
     precondition(AppVersion("1.7.9")! < AppVersion("1.8.0")!)
     precondition(AppVersion("1.10.0")! > AppVersion("1.9.9")!)
-    precondition(AppVersion("v2.0.0")! == AppVersion("2.0.0")!)
+    precondition(AppVersion("v2.1.0")! == AppVersion("2.1.0")!)
 
     for invalid in [
       "", "v", "1", "1.2", "1.2.3.4", "V1.2.3", "1.02.3", "1.-2.3",

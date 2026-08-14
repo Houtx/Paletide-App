@@ -30,13 +30,11 @@ Include only the information needed to reproduce the issue:
 Never include these values in a report, screenshot, attachment, public issue,
 or pull request:
 
-- Paletide license codes or macOS Keychain contents;
 - API keys, relay tokens, Base URLs with credentials, `auth.json`, cookies, or session data;
-- raw installation or device identifiers;
 - complete diagnostic archives or logs containing usernames and local paths;
 - private Codex conversations, user-imported artwork, customer data, or unredacted screenshots.
 
-无论私密报告还是公开协作，都不要提交 Paletide 授权码、钥匙串内容、API Key、中转密钥、带凭证的 Base URL、`auth.json`、Cookie、会话数据、原始安装或设备 ID、包含用户名路径的完整诊断包、私人对话、用户图片、客户数据或未脱敏截图。
+无论私密报告还是公开协作，都不要提交 API Key、中转密钥、带凭证的 Base URL、`auth.json`、Cookie、会话数据、包含用户名路径的完整诊断包、私人对话、用户图片、客户数据或未脱敏截图。旧版 Paletide 的授权码、租约文件、安装标识或钥匙串内容同样不得附在报告中。
 
 Replace sensitive values with stable placeholders and keep only the lines needed
 to demonstrate the issue. If a secret was exposed, revoke or rotate it before
@@ -48,7 +46,8 @@ continuing the report.
 
 High-value reports include unexpected non-loopback CDP exposure, process identity
 validation bypasses, unsafe file or symlink traversal, mutation of the official
-application, signature or authorization-verification bypasses, and unintended
-disclosure of local themes or credentials.
+application, official-application signature validation bypasses, and unintended
+disclosure of local themes or credentials. Paletide 2.1.0 and later do not have
+an account, license-code activation, authorization server, or license gate.
 
-重点安全问题包括：CDP 意外暴露到非回环地址、进程身份校验绕过、不安全的文件或符号链接越界、修改官方应用、签名或授权校验绕过，以及本地主题或凭证意外泄露。
+重点安全问题包括：CDP 意外暴露到非回环地址、进程身份校验绕过、不安全的文件或符号链接越界、修改官方应用、官方应用签名校验绕过，以及本地主题或凭证意外泄露。Paletide 2.1.0 及后续版本不再包含账号、授权码激活、授权服务器或授权门禁。

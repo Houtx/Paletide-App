@@ -77,7 +77,6 @@ if [ -n "$OPTIONS_JSON" ]; then
     || fail "--options-json cannot be combined with legacy image or theme options."
   [ -f "$OPTIONS_JSON" ] || fail "Theme editor request not found: $OPTIONS_JSON"
   ensure_state_root
-  require_valid_license
   ensure_node_runtime
   transaction_args=(
     --options-json "$OPTIONS_JSON"
@@ -119,7 +118,6 @@ case "$TASK_MODE" in auto|ambient|banner|off) ;; *) fail "Invalid task mode: $TA
   || fail "--task-background-zoom requires --task-background-file."
 
 ensure_state_root
-require_valid_license
 IMAGES_DIR="$STATE_ROOT/images"
 THEMES_ROOT="$STATE_ROOT/themes"
 /bin/mkdir -p "$IMAGES_DIR" "$THEMES_ROOT"

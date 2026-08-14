@@ -38,24 +38,17 @@ function sha256(bytes) {
 
 const manifestPath = await regularFile(engineRoot, "ASSET_MANIFEST.json", "engine manifest");
 await regularFile(engineRoot, "ASSET_LICENSES.md", "engine asset license");
-await regularFile(engineRoot, "assets/license-public-key.pem", "license public key");
-const licenseCheckPath = await regularFile(engineRoot, "scripts/license-check.mjs", "license runtime check");
-await regularFile(engineRoot, "scripts/license-lease.mjs", "signed lease verifier");
 await regularFile(engineRoot, "scripts/theme-schema.mjs", "theme schema validator");
 await regularFile(engineRoot, "scripts/theme-transaction.mjs", "theme transaction runtime");
 const commonPath = await regularFile(engineRoot, "scripts/common-macos.sh", "macOS runtime helpers");
 await assertAbsent(path.join(engineRoot, "tests"), "development tests");
-await assertAbsent(path.join(engineRoot, "scripts", "license-test-node"), "test license wrapper");
+await assertAbsent(path.join(engineRoot, "scripts", "license-check.mjs"), "retired license runtime check");
+await assertAbsent(path.join(engineRoot, "scripts", "license-lease.mjs"), "retired signed lease verifier");
+await assertAbsent(path.join(engineRoot, "assets", "license-public-key.pem"), "retired license public key");
 const commonText = await fs.readFile(commonPath, "utf8");
-assert.ok(
-  commonText.includes('"$RUNTIME_NODE" "$LICENSE_CHECKER"'),
-  "Packaged license gate must use the signature-verified Codex runtime.",
-);
-assert.ok(!commonText.includes("PALETIDE_TEST_"), "Test-only license flags leaked into runtime helpers.");
-assert.ok(
-  !(await fs.readFile(licenseCheckPath, "utf8")).includes("PALETIDE_TEST_"),
-  "Test-only license flags leaked into the packaged checker.",
-);
+for (const retired of ["require_valid_license", "LICENSE_CHECKER", "license.haoyunqiankun.com"]) {
+  assert.ok(!commonText.includes(retired), `Packaged runtime helper still contains ${retired}.`);
+}
 await regularFile(
   engineRoot,
   "references/asset-provenance.md",

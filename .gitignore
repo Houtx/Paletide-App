@@ -30,7 +30,6 @@ credentials.json
 service-account*.json
 *.key
 *.pem
-!macos/assets/license-public-key.pem
 *.p12
 *.pfx
 *.der

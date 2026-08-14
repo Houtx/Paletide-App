@@ -84,7 +84,7 @@ struct AppModelUpdateTests {
     )
     let second = AppUpdateResult(
       currentVersion: "1.8.0",
-      latestVersion: "2.0.0",
+      latestVersion: "2.1.0",
       isUpdateAvailable: true,
       checkedAt: Date(timeIntervalSince1970: 2)
     )
@@ -122,14 +122,14 @@ struct AppModelUpdateTests {
     precondition(!model.isBusy)
 
     await model.checkForUpdates(manual: false)
-    precondition(model.updateState.latestVersion == "2.0.0")
+    precondition(model.updateState.latestVersion == "2.1.0")
     precondition(model.shouldShowUpdateBanner)
     precondition(model.toast == nil)
 
     model.dismissUpdateBanner()
     await model.checkForUpdates(manual: true)
     precondition(model.shouldShowUpdateBanner)
-    precondition(model.toast == "发现 Paletide v2.0.0")
+    precondition(model.toast == "发现 Paletide v2.1.0")
     precondition(checker.checkCount == 4)
     precondition(!model.isBusy)
   }

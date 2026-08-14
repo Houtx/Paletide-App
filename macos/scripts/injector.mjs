@@ -15,18 +15,12 @@ import {
 const scriptPath = fileURLToPath(import.meta.url);
 const here = path.dirname(scriptPath);
 const root = path.resolve(here, "..");
-const SKIN_VERSION = "2.0.0";
+const SKIN_VERSION = "2.1.0";
 const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "[::1]"]);
 const CDP_ID_PATTERN = /^[A-Za-z0-9._-]{1,200}$/;
 const MAX_ART_BYTES = 16 * 1024 * 1024;
 const MAX_TOTAL_ART_BYTES = 32 * 1024 * 1024;
-const LICENSE_RECHECK_INTERVAL_MS = 30 * 1000;
 let staticPayloadAssets = null;
-
-async function validateRuntimeLicense() {
-  const { validateInstalledLicense } = await import("./license-check.mjs");
-  return validateInstalledLicense();
-}
 
 function parseArgs(argv) {
   const options = {
@@ -896,9 +890,6 @@ async function capture(session, outputPath) {
 }
 
 async function runOneShot(options) {
-  if (options.mode === "once" || (options.reload && options.mode !== "remove")) {
-    await validateRuntimeLicense();
-  }
   const connected = await connectCodexTargets(options.port, options.timeoutMs);
   const loaded = (options.mode === "once" || options.reload) ? await loadPayload(options.themeDir) : null;
   const payload = loaded?.payload ?? null;
@@ -946,7 +937,7 @@ async function removeLiveThemeBestEffort(options) {
     try {
       await removeFromSession(session);
     } catch {
-      // Cleanup is best effort when a license has already become invalid.
+      // Cleanup is best effort when a renderer is already closing.
     } finally {
       session.close();
     }
@@ -1015,12 +1006,6 @@ function watchPayloadSources(themeDir, onDirty) {
 }
 
 async function runWatch(options) {
-  try {
-    await validateRuntimeLicense();
-  } catch (error) {
-    await removeLiveThemeBestEffort(options);
-    throw error;
-  }
   let current = await loadPayload(options.themeDir);
   const sessions = new Map();
   const rejected = new Set();
@@ -1029,7 +1014,6 @@ async function runWatch(options) {
   let reloadChain = Promise.resolve();
   let discoveryDelayMs = 100;
   let lastListErrorAt = 0;
-  let nextLicenseCheckAt = Date.now() + LICENSE_RECHECK_INTERVAL_MS;
   const fallbackTimers = new Set();
   const stop = () => { stopping = true; };
   process.on("SIGINT", stop);
@@ -1090,17 +1074,6 @@ async function runWatch(options) {
 
   try {
     while (!stopping) {
-      if (Date.now() >= nextLicenseCheckAt) {
-        try {
-          await validateRuntimeLicense();
-          nextLicenseCheckAt = Date.now() + LICENSE_RECHECK_INTERVAL_MS;
-        } catch (error) {
-          stopping = true;
-          process.exitCode = 3;
-          console.error(`[paletide] license lease ended (${error?.code ?? "license_check_failed"})`);
-          break;
-        }
-      }
       let targets = [];
       try {
         targets = await listAppTargets(options.port);

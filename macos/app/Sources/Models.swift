@@ -2,7 +2,6 @@ import Foundation
 
 enum AppSection: String, CaseIterable, Identifiable {
   case themes
-  case license
   case system
   case about
 
@@ -11,7 +10,6 @@ enum AppSection: String, CaseIterable, Identifiable {
   var title: String {
     switch self {
     case .themes: return "主题库"
-    case .license: return "授权管理"
     case .system: return "运行状态"
     case .about: return "关于与更新"
     }
@@ -20,7 +18,6 @@ enum AppSection: String, CaseIterable, Identifiable {
   var symbol: String {
     switch self {
     case .themes: return "paintpalette"
-    case .license: return "key.fill"
     case .system: return "gauge"
     case .about: return "info.circle"
     }
@@ -3197,7 +3194,6 @@ struct UserNotice: Identifiable {
 
   enum Action: Equatable {
     case installComponents
-    case manageLicense
   }
 
   let id = UUID()

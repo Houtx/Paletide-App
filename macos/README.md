@@ -18,9 +18,13 @@ This project injects through **local loopback CDP**. It does **not** modify the 
 - macOS
 - Official Codex Desktop installed and launched at least once (`~/.codex/config.toml` exists)
 - No global Node.js install required (uses Codex’s signed bundled Node after validation)
-- Internet access for first-time license activation and periodic license renewal
+- No Paletide account, license code, or authorization-server connection required
 
 ## Native app (recommended)
+
+The instructions below describe the unreleased 2.1.0 source tree. Until its
+public release is published, the stable download URL still serves the older
+v2.0.0 DMG, which may show the previous activation page.
 
 The public macOS release ships as **Paletide.app** inside the stable
 `paletide-macos.dmg` download. Maintainer build outputs remain versioned. The app
@@ -28,10 +32,9 @@ provides a native theme gallery, six bundled themes, Standard Theme Studio,
 layer-based Designer Mode, live previews, status, diagnostics, pause, and
 one-click restoration without Terminal or SwiftBar.
 
-Open the DMG, drag the app to Applications, then launch it. The first activation
-must be completed online with a valid license code. After activation, click
-**安装组件**. The app confirms before any Codex restart and keeps imported
-images on the local Mac.
+Open the DMG, drag the app to Applications, then launch it and click
+**安装组件**. No account or activation step is required. The app confirms before
+any Codex restart and keeps imported images on the local Mac.
 
 ## Updates
 
@@ -40,8 +43,8 @@ On launch, Paletide checks the latest release metadata in the background. The
 ordinary HTTPS GET request to
 `https://api.github.com/repos/Houtx/Paletide-App-Public-Release/releases/latest`.
 GitHub can see the connecting IP address and standard HTTPS request metadata.
-The request does not include the license code, installation or device ID, theme
-artwork, custom-theme data, or Codex conversations.
+The request does not include a local identifier, theme artwork, custom-theme
+data, or Codex conversations.
 
 When an update is available, Paletide can open only this fixed download URL in
 the default browser:
@@ -58,22 +61,18 @@ to **System Settings > Privacy & Security**, scroll to **Security**, and click
 **Open Anyway** ("仍要打开") for Paletide. Authenticate and confirm **Open**.
 Do not disable Gatekeeper globally or use `xattr` to remove quarantine data.
 
-## License activation and privacy
+## Local use and privacy
 
-Paletide stores the license code in the macOS Keychain. License checks send the
-license code, an anonymous installation ID, product ID, app version, and a fresh
-random nonce over HTTPS to
-`https://license.haoyunqiankun.com/v1/check`. As with a normal HTTPS connection,
-the server can see the connecting IP address. Paletide does not use this request
-to upload theme artwork or custom themes.
+Starting with macOS 2.1.0, Paletide has no account or license-code activation,
+does not contact the former authorization service, and does not store Paletide
+license data in Keychain. Theme installation, editing, switching, diagnostics,
+pause, and restore work without a Paletide network service.
 
-A successful check returns a signed lease. While Paletide is running, it attempts
-an online renewal every 15 minutes. The signed cache supports up to 48 hours of
-offline use, bounded by the license's own expiration date. The authorization page
-shows the online lease expiry and offline deadline separately. Removing the
-license on this Mac clears the local Keychain entry only. It does not release the
-corresponding server-side device slot, so users replacing a Mac should ask the
-seller to release the old device.
+The optional update check described above is the only Paletide-initiated internet
+request. It reads public GitHub release metadata and can be manually triggered
+from **About & Updates**. It does not upload artwork, themes, Codex conversations,
+or local identifiers. The official Codex app continues to manage its own network
+traffic independently under OpenAI's policies.
 
 ## Script workflow (maintainers)
 
@@ -163,7 +162,7 @@ with the same credentials:
 DISTRIBUTION=1 \
 CODE_SIGN_IDENTITY='Developer ID Application: Publisher Name (TEAMID)' \
 NOTARY_PROFILE='paletide-release' \
-./scripts/build-client-release.sh "$HOME/Desktop/paletide-macos-v2.0.0.dmg"
+./scripts/build-client-release.sh "$HOME/Desktop/paletide-macos-v2.1.0.dmg"
 ```
 
 The `.app` contains the universal SwiftUI frontend, runtime engine, and all
@@ -251,8 +250,7 @@ preview; Codex receives the theme after **导入并应用** is confirmed.
 
 Image analysis remains local. Paletide downsamples artwork to estimate
 brightness, accent color, visual focus, left/right safe area, and aspect ratio.
-No image is uploaded or sent to the license service. License checks use only the
-limited activation data described above.
+No image is uploaded or sent to a Paletide server.
 
 Theme metadata is optional. The defaults are deliberately adaptive:
 

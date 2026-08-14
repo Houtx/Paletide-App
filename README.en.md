@@ -29,6 +29,13 @@ Paletide is open source under the [MIT License](./LICENSE). The currently
 supported product is for **macOS 13 or later** on both Apple Silicon and Intel
 Macs.
 
+`main` currently targets the unreleased macOS **2.1.0**. Installing and using it
+requires no Paletide account, license code, or authorization server, and it does
+not create a Paletide licensing item in Keychain. Until 2.1.0 is published, the
+permanent download URL still serves the older `v2.0.0` DMG, which may show the
+previous activation page. The permanent URL becomes license-free only after the
+public release is updated.
+
 - Website: [`paletide.haoyunqiankun.com`](https://paletide.haoyunqiankun.com/)
 - Latest macOS DMG: [permanent download URL](https://github.com/Houtx/Paletide-App-Public-Release/releases/latest/download/paletide-macos.dmg)
 - Source: [`Houtx/Paletide-App`](https://github.com/Houtx/Paletide-App)
@@ -95,6 +102,7 @@ users remain responsible for copyright, likeness, font, and trademark clearance.
 - **Live preview** — Inspect home/task and light/dark states without changing the running Codex theme until explicitly applied.
 - **Backward compatible** — Existing single-image themes automatically reuse that image for all three roles.
 - **Saved themes** — Save, edit, duplicate, and switch local themes in the native macOS app.
+- **Ready after install** — No Paletide account, purchased license code, or authorization-server connection is required on macOS.
 - **Restorable** — One-click restore to the stock look.
 - **Safer path** — Local-loopback CDP inject only. No official binary or signature changes.
 
@@ -124,7 +132,7 @@ but they are not the current product name.
 
 - **Issues:** Use the [issue templates](./.github/ISSUE_TEMPLATE/) (bug / feature). Blank issues are disabled. Please try Verify / Restore self-checks before filing bugs.
 - **PRs:** Follow the [PR template](./.github/pull_request_template.md) — describe the change and tick the self-checks you actually ran (e.g. `macos/tests/run-tests.sh`, verify / restore).
-- **Security:** Follow the [security policy](./.github/SECURITY.md) and report vulnerabilities privately through GitHub. Do not put exploit details, license codes, or unsanitized diagnostics in a public issue.
+- **Security:** Follow the [security policy](./.github/SECURITY.md) and report vulnerabilities privately through GitHub. Do not put exploit details, credentials, or unsanitized diagnostics in a public issue.
 
 ## Safety
 

@@ -27,6 +27,8 @@
 
 Paletide 以 [MIT License](./LICENSE) 开源。当前正式产品仅支持 **macOS 13 及以上版本**，同时兼容 Apple Silicon 与 Intel Mac。
 
+`main` 当前面向尚未发布的 macOS **2.1.0**：安装和使用不需要 Paletide 账号、授权码或授权服务器，也不会创建 Paletide 授权用的钥匙串项目。公共下载地址在 2.1.0 发布前仍指向旧的 `v2.0.0` DMG，该已发布版可能仍显示原有激活页；只有更新公共 Release 后，固定下载地址才会提供免授权安装包。
+
 - 官网：[`paletide.haoyunqiankun.com`](https://paletide.haoyunqiankun.com/)
 - 最新 macOS DMG：[固定下载地址](https://github.com/Houtx/Paletide-App-Public-Release/releases/latest/download/paletide-macos.dmg)
 - 源码仓库：[`Houtx/Paletide-App`](https://github.com/Houtx/Paletide-App)
@@ -70,6 +72,7 @@ macOS 默认的标准主题工作室会把选中的图片填入三个画面位�
 - **向后兼容**：旧的单图主题无需重做，会自动用同一张图填充三个画面位
 - **可存主题**：macOS 原生应用可以保存、编辑、复制和切换本地主题
 - **小白界面**：macOS 提供原生主题库、图片导入、运行状态与一键恢复，不需要终端
+- **安装即用**：macOS 不要求注册、购买授权码或连接 Paletide 授权服务器
 - **可恢复**：一键还原官方外观
 - **相对安全**：本机回环 CDP 注入，不改官方二进制与签名
 
@@ -96,7 +99,7 @@ macOS 默认的标准主题工作室会把选中的图片填入三个画面位�
 
 - **Issue：** 请用 [Issue 模板](./.github/ISSUE_TEMPLATE/)（Bug / 功能）；已关闭空白 Issue。提交前建议先跑 Verify / Restore 自检。
 - **PR：** 请按 [PR 模板](./.github/pull_request_template.md) 写清改动，并勾选对应自测（如 `macos/tests/run-tests.sh`、verify / restore）。
-- **安全问题：** 请按[安全策略](./.github/SECURITY.md)通过 GitHub 私密报告，不要在公开 Issue 中粘贴漏洞细节、授权码或未脱敏诊断信息。
+- **安全问题：** 请按[安全策略](./.github/SECURITY.md)通过 GitHub 私密报告，不要在公开 Issue 中粘贴漏洞细节、凭证或未脱敏诊断信息。
 
 ## 安全边界
 

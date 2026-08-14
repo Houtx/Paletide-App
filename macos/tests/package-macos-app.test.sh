@@ -87,12 +87,8 @@ done
   "$ROOT/ASSET_MANIFEST.json" \
   "$ROOT/ASSET_LICENSES.md" \
   "$APP/Contents/Resources/engine/"
-/bin/cp "$ROOT/assets/license-public-key.pem" \
-  "$APP/Contents/Resources/engine/assets/license-public-key.pem"
 /bin/cp \
   "$ROOT/scripts/common-macos.sh" \
-  "$ROOT/scripts/license-check.mjs" \
-  "$ROOT/scripts/license-lease.mjs" \
   "$ROOT/scripts/theme-schema.mjs" \
   "$ROOT/scripts/theme-transaction.mjs" \
   "$APP/Contents/Resources/engine/scripts/"

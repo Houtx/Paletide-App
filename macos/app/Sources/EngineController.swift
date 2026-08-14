@@ -186,8 +186,6 @@ final class EngineController {
     "scripts/common-macos.sh",
     "scripts/image-metadata.mjs",
     "scripts/injector.mjs",
-    "scripts/license-check.mjs",
-    "scripts/license-lease.mjs",
     "scripts/stage-theme.mjs",
     "scripts/theme-config.mjs",
     "scripts/theme-schema.mjs",
@@ -196,7 +194,6 @@ final class EngineController {
     "assets/theme.json",
     "assets/renderer-inject.js",
     "assets/dream-skin.css",
-    "assets/license-public-key.pem",
   ]
 
   let bundledEngineURL: URL

@@ -21,37 +21,21 @@ final class AppModel: ObservableObject {
   @Published var diagnosticsText = ""
   @Published var showsDiagnostics = false
   @Published var canCancelOperation = true
-  @Published var licenseCleanupNeedsRestart = false
   @Published var updateState: AppUpdateState
   @Published private(set) var updateBannerDismissed = false
-  @Published var licenseState = LicenseState(
-    status: .verificationRequired,
-    authorized: false,
-    message: "正在读取授权状态；如 macOS 询问是否允许访问钥匙串，请选择允许",
-    installationID: "",
-    maskedKey: "",
-    licenseExpiresAt: nil,
-    lastCheckedAt: nil,
-    onlineLeaseExpiresAt: nil,
-    offlineAvailableUntil: nil
-  )
 
   let engine: EngineController
-  let licenseController: LicenseController
   let updateController: any AppUpdateChecking
   private var monitorStarted = false
   private var cancellationRequested = false
   private var legacyAppCleanupOffered = false
-  private var lastLicenseRefreshAttempt = Date.distantPast
 
   init(
     engine: EngineController = EngineController(),
-    licenseController: LicenseController = LicenseController(),
     updateController: any AppUpdateChecking = UpdateController(),
     startsMonitoring: Bool = true
   ) {
     self.engine = engine
-    self.licenseController = licenseController
     self.updateController = updateController
     updateState = .idle(currentVersion: updateController.currentVersion)
     if startsMonitoring {
@@ -69,7 +53,6 @@ final class AppModel: ObservableObject {
   var needsSetup: Bool { componentSetupState.blocksThemeApplication }
   var isCodexInstalled: Bool { engine.codexApplicationURL != nil }
   var isCodexReady: Bool { isCodexInstalled && engine.codexConfigExists }
-  var isLicensed: Bool { licenseState.authorized }
   var isCheckingForUpdates: Bool { updateState.phase == .checking }
   var shouldShowUpdateBanner: Bool {
     updateState.isUpdateAvailable && !updateBannerDismissed
@@ -92,18 +75,13 @@ final class AppModel: ObservableObject {
     monitorStarted = true
     await refresh()
     Task { [weak self] in await self?.checkForUpdates(manual: false) }
-    licenseState = await licenseController.currentState()
-    await refreshLicenseInBackground(force: true)
-    await enforceLicenseOnRuntimeIfNeeded()
     offerLegacyAppCleanupIfNeeded()
     while !Task.isCancelled {
       try? await Task.sleep(nanoseconds: 3_000_000_000)
       guard !Task.isCancelled else { break }
       if !isBusy {
-        await refreshLicenseInBackground(force: false)
         status = await engine.status()
         activeThemeID = engine.activeThemeID()
-        await enforceLicenseOnRuntimeIfNeeded()
       }
     }
   }
@@ -120,7 +98,6 @@ final class AppModel: ObservableObject {
   }
 
   func installComponents() async {
-    guard requireLicense() else { return }
     let actionTitle = setupButtonTitle
     guard beginOperation("正在\(actionTitle)…") else { return }
     defer { endOperation() }
@@ -136,7 +113,6 @@ final class AppModel: ObservableObject {
   }
 
   func applyTheme(_ theme: ThemeItem) async {
-    guard requireLicense() else { return }
     guard requireComponentsReady() else { return }
     guard beginOperation("正在应用「\(theme.name)」…") else { return }
     defer { endOperation() }
@@ -157,7 +133,6 @@ final class AppModel: ObservableObject {
   }
 
   func startSkin() async {
-    guard requireLicense() else { return }
     guard requireComponentsReady() else { return }
     guard beginOperation("正在启用主题…") else { return }
     defer { endOperation() }
@@ -211,7 +186,6 @@ final class AppModel: ObservableObject {
       try requireNotCancelled()
       await refresh()
       try requireNotCancelled()
-      licenseCleanupNeedsRestart = false
       showToast("已恢复官方外观")
     } catch {
       present(error, operation: "恢复官方外观")
@@ -219,7 +193,6 @@ final class AppModel: ObservableObject {
   }
 
   func chooseImage() {
-    guard requireLicense() else { return }
     guard let url = selectThemeImage(
       title: "选择主题图片",
       purpose: "标准主题初始图片"
@@ -234,7 +207,6 @@ final class AppModel: ObservableObject {
   }
 
   func createCompositionTheme(template: ThemeCompositionTemplate) {
-    guard requireLicense() else { return }
     guard let sourceTheme = selectedTheme ?? themes.first else {
       notice = UserNotice(
         kind: .error,
@@ -252,7 +224,6 @@ final class AppModel: ObservableObject {
   }
 
   func createCompositionCopy(_ theme: ThemeItem) {
-    guard requireLicense() else { return }
     pendingCompositionEditor = ThemeCompositionEditorSession(
       origin: .duplicate(sourceLibraryID: theme.libraryID),
       draft: .from(theme: theme, duplicate: true)
@@ -260,7 +231,6 @@ final class AppModel: ObservableObject {
   }
 
   func editTheme(_ theme: ThemeItem) {
-    if !requireLicense() { return }
     if theme.kind == .composition {
       pendingCompositionEditor = ThemeCompositionEditorSession(
         origin: .edit(libraryID: theme.libraryID),
@@ -279,7 +249,6 @@ final class AppModel: ObservableObject {
   }
 
   func duplicateTheme(_ theme: ThemeItem) {
-    if !requireLicense() { return }
     if theme.kind == .composition {
       createCompositionCopy(theme)
       return
@@ -312,9 +281,6 @@ final class AppModel: ObservableObject {
       return
     }
     guard await preflightThemeImages(in: draft) else { return }
-    guard requireLicense() else {
-      return
-    }
     if apply, !requireComponentsReady() { return }
     let action = apply ? "保存并应用主题" : "保存主题"
     guard beginOperation(apply ? "正在保存并应用「\(draft.name)」…" : "正在保存「\(draft.name)」…") else {
@@ -391,7 +357,6 @@ final class AppModel: ObservableObject {
       return
     }
     guard await preflightThemeImages(in: source) else { return }
-    guard requireLicense() else { return }
     if apply, !requireComponentsReady() { return }
 
     let action = apply ? "保存并应用设计师主题" : "保存设计师主题"
@@ -485,7 +450,6 @@ final class AppModel: ObservableObject {
       return
     }
     guard await preflightThemeImages(in: options) else { return }
-    guard requireLicense() else { return }
     guard requireComponentsReady() else { return }
     guard beginOperation("正在生成主题…") else { return }
     defer { endOperation() }
@@ -546,10 +510,7 @@ final class AppModel: ObservableObject {
       try requireNotCancelled()
       let report = await engine.diagnosticReport(status: currentStatus)
       try requireNotCancelled()
-      diagnosticsText = report + [
-        "",
-        "授权状态：\(licenseState.status.rawValue)",
-      ].joined(separator: "\n")
+      diagnosticsText = report
       showsDiagnostics = true
     } catch {
       present(error, operation: "运行检查")
@@ -622,80 +583,6 @@ final class AppModel: ObservableObject {
       )
       return
     }
-  }
-
-  func activateLicense(_ submittedKey: String) async {
-    guard beginOperation("正在验证授权…", cancellable: false) else { return }
-    defer { endOperation() }
-    let next = await licenseController.activate(submittedKey)
-    do {
-      try requireNotCancelled()
-      licenseState = next
-      lastLicenseRefreshAttempt = Date()
-      if next.authorized {
-        licenseCleanupNeedsRestart = false
-        showToast("授权已激活")
-      } else {
-        notice = UserNotice(kind: .error, title: "激活未完成", message: next.message)
-      }
-    } catch {
-      present(error, operation: "激活授权")
-    }
-  }
-
-  func refreshLicenseManually() async {
-    guard beginOperation("正在刷新授权…", cancellable: false) else { return }
-    defer { endOperation() }
-    let next = await licenseController.refresh()
-    do {
-      try requireNotCancelled()
-      licenseState = next
-      lastLicenseRefreshAttempt = Date()
-      if next.authorized {
-        showToast(next.status == .offlineGrace ? "已进入离线宽限" : "授权已刷新")
-      } else {
-        await enforceLicenseOnRuntimeIfNeeded()
-        notice = UserNotice(kind: .error, title: "授权不可用", message: next.message)
-      }
-    } catch {
-      present(error, operation: "刷新授权")
-    }
-  }
-
-  func clearLocalLicense() async {
-    guard confirm(
-      title: "移除这台 Mac 上的授权？",
-      message: "主题会立即停止。此操作只清除本机数据，不会释放服务器上的设备名额。",
-      confirmTitle: "移除本机授权"
-    ) else { return }
-    guard beginOperation("正在移除本机授权…", cancellable: false) else { return }
-    defer { endOperation() }
-    if engine.canPause {
-      do {
-        try await engine.pause()
-        let paused = await engine.status(deep: true)
-        licenseCleanupNeedsRestart = paused.codexRunning && paused.session == "paused"
-          && paused.liveRemoved != true
-      } catch {
-        licenseCleanupNeedsRestart = engine.isCodexRunning
-      }
-    }
-    licenseState = await licenseController.clear()
-    lastLicenseRefreshAttempt = Date.distantPast
-    await refresh()
-    await enforceLicenseOnRuntimeIfNeeded()
-    if licenseState.status == .notActivated {
-      showToast("本机授权已移除")
-    } else {
-      notice = UserNotice(kind: .error, title: "未能移除授权", message: licenseState.message)
-    }
-  }
-
-  func copyInstallationID() {
-    guard !licenseState.installationID.isEmpty else { return }
-    NSPasteboard.general.clearContents()
-    NSPasteboard.general.setString(licenseState.installationID, forType: .string)
-    showToast("匿名设备 ID 已复制")
   }
 
   func exportDiagnostics() {
@@ -789,68 +676,6 @@ final class AppModel: ObservableObject {
     guard !cancellationRequested else { throw AppPreparationError.cancelled }
     try await engine.install()
     try requireNotCancelled()
-  }
-
-  private func requireLicense() -> Bool {
-    guard licenseState.authorized else {
-      showMainWindow()
-      selectedSection = .license
-      notice = UserNotice(
-        kind: .information,
-        title: "请先激活 Paletide",
-        message: licenseState.message.isEmpty ? "请输入有效授权码后继续。" : licenseState.message,
-        action: .manageLicense
-      )
-      return false
-    }
-    return true
-  }
-
-  private func refreshLicenseInBackground(force: Bool) async {
-    let now = Date()
-    let elapsed = now.timeIntervalSince(lastLicenseRefreshAttempt)
-    guard force || elapsed < 0 || elapsed >= LicensePolicy.backgroundRefreshInterval else { return }
-    lastLicenseRefreshAttempt = now
-    let wasAuthorized = licenseState.authorized
-    licenseState = await licenseController.refresh()
-    if licenseState.authorized {
-      licenseCleanupNeedsRestart = false
-    } else {
-      if wasAuthorized || selectedSection == .themes { selectedSection = .license }
-    }
-  }
-
-  private func enforceLicenseOnRuntimeIfNeeded() async {
-    guard !licenseState.authorized else {
-      licenseCleanupNeedsRestart = false
-      return
-    }
-    let current = await engine.status(deep: true)
-    if current.session == "off" {
-      licenseCleanupNeedsRestart = false
-      return
-    }
-    if current.session == "paused" {
-      licenseCleanupNeedsRestart = current.codexRunning && current.liveRemoved != true
-      status = current
-      return
-    }
-    var attemptedPause = false
-    if current.session != "paused", engine.canPause {
-      attemptedPause = true
-      do {
-        try await engine.pause()
-      } catch {
-        licenseCleanupNeedsRestart = engine.isCodexRunning
-        return
-      }
-    }
-    status = await engine.status(deep: true)
-    activeThemeID = engine.activeThemeID()
-    if attemptedPause {
-      licenseCleanupNeedsRestart = status.codexRunning && status.session == "paused"
-        && status.liveRemoved != true
-    }
   }
 
   private func requireComponentsReady() -> Bool {

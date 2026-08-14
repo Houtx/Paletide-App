@@ -335,7 +335,7 @@ try {
   ], { encoding: "utf8", timeout: 10_000 });
   assert.equal(checked.status, 0, checked.stderr || "v2 injector payload check failed.");
   const result = JSON.parse(checked.stdout);
-  assert.equal(result.version, "2.0.0");
+  assert.equal(result.version, "2.1.0");
   assert.equal(result.schemaVersion, 2);
   assert.equal(result.kind, "composition");
   assert.equal(result.variants.wide.decorations.homeHeaderBadge.motion, "float");

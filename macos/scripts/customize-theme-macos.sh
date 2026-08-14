@@ -31,7 +31,6 @@ done
 discover_codex_app
 require_macos_runtime
 ensure_state_root
-require_valid_license
 
 if [ "$RESET_DEMO" = "true" ]; then
   "$NODE" "$SCRIPT_DIR/write-theme.mjs" reset-demo --output-dir "$THEME_DIR"

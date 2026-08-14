@@ -42,6 +42,8 @@ Windows 启动、失败回滚与恢复重开均从已注册的 `OpenAI.Codex` �
 
 当前受支持的产品只有 macOS，`macos/VERSION` 只代表 macOS 产品版本。`windows/` 是留待后续开发的实现，不跟随当前 macOS 发布，也不应阻塞 macOS 版本一致性检查；恢复 Windows 开发时再单独建立其版本与发布门禁。
 
+从 macOS 2.1.0 起，安装和使用 Paletide 不需要账号、授权码、激活流程、授权服务器或 Paletide 授权用的 Keychain 项。组件安装、主题编辑与应用、诊断、暂停和恢复都只使用本机资源。Paletide 唯一主动发起的网络请求是启动时或用户手动触发的公开 GitHub Release 更新检查；它不包含设备标识、主题、图片或 Codex 内容。此变更不修改 `windows/` 中保留的后续开发代码。
+
 | 功能 | macOS | Windows |
 |------|:-----:|:-------:|
 | 安装脚本 | ✅ | ✅ |
@@ -52,12 +54,13 @@ Windows 启动、失败回滚与恢复重开均从已注册的 `OpenAI.Codex` �
 | 三图主题与拖拽裁切预览 | ✅（1.6.0+） | ❌（继续使用单图） |
 | 主题工作室与受控视觉效果 | ✅（1.9.0+） | ❌（后续开发） |
 | 应用更新提示 | ✅（1.8.0+，GitHub Release + 手动安装 DMG） | ❌（后续开发） |
+| Paletide 账号 / 授权激活 | 不需要（2.1.0+） | 后续开发时单独决定 |
 | 本地主题保存 / 切换 | ✅（菜单栏） | ✅（系统托盘） |
 | 官方签名校验 | ✅ | Store 签名类型 + 包身份 |
 | 客户部署提示词 | ✅ | ❌（可用 Mac 文案改写） |
 | 打客户 ZIP | ✅ `DISTRIBUTION=1 build-client-release.sh`（强制签名与公证门禁） | 手动压缩 `windows/` |
 
-macOS 更新检查只读取 `Houtx/Paletide-App-Public-Release` 的公开 latest Release，要求存在固定资产 `paletide-macos.dmg`，并始终打开固定 latest-download URL。应用不会自动下载、执行或替换自身；Windows 当前不跟随实现。
+macOS 更新检查只读取 `Houtx/Paletide-App-Public-Release` 的公开 latest Release，要求存在固定资产 `paletide-macos.dmg`，并始终打开固定 latest-download URL。应用不会自动下载、执行或替换自身；除这项公开版本检查外，Paletide 不主动请求其他网络服务。Windows 当前不跟随实现。
 
 ## 自适应图像主题契约
 

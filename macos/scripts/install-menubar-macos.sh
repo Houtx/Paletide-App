@@ -31,9 +31,7 @@ if [ "$PROJECT_ROOT" != "$INSTALL_ROOT" ] && [ -d "$INSTALL_ROOT/scripts" ]; the
     scripts/pause-dream-skin-macos.sh scripts/status-dream-skin-macos.sh \
     scripts/apply-from-menubar-macos.sh scripts/switch-theme-macos.sh \
     scripts/load-image-theme-macos.sh scripts/injector.mjs \
-    scripts/license-check.mjs scripts/license-lease.mjs \
-    scripts/theme-schema.mjs scripts/theme-transaction.mjs \
-    assets/license-public-key.pem; do
+    scripts/theme-schema.mjs scripts/theme-transaction.mjs; do
     [ -f "$INSTALL_ROOT/$required" ] || \
       fail "Installed components are incomplete ($required). Open Paletide and repair components before installing the menu bar plugin."
   done
