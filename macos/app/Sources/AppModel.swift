@@ -4,7 +4,7 @@ import UniformTypeIdentifiers
 
 @MainActor
 final class AppModel: ObservableObject {
-  static let officialWebsiteURL = URL(string: "https://paletide.haoyunqiankun.com/")!
+  static let officialWebsiteURL = URL(string: "https://paletide.xztianzhixin.com/")!
 
   @Published var selectedSection: AppSection = .themes
   @Published var themes: [ThemeItem] = []

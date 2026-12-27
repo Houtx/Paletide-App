@@ -66,9 +66,9 @@ struct AppModelUpdateTests {
   @MainActor
   private static func testOfficialWebsiteContract() {
     let url = AppModel.officialWebsiteURL
-    precondition(url.absoluteString == "https://paletide.haoyunqiankun.com/")
+    precondition(url.absoluteString == "https://paletide.xztianzhixin.com/")
     precondition(url.scheme == "https")
-    precondition(url.host == "paletide.haoyunqiankun.com")
+    precondition(url.host == "paletide.xztianzhixin.com")
     precondition(url.path == "/")
     precondition(url.query == nil)
     precondition(url.fragment == nil)

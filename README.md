@@ -18,7 +18,7 @@
 </p>
 
 <p align="center">
-  <a href="https://paletide.haoyunqiankun.com/">官网</a> ·
+  <a href="https://paletide.xztianzhixin.com/">官网</a> ·
   <a href="https://github.com/Houtx/Paletide-App-Public-Release/releases/latest/download/paletide-macos.dmg">下载 macOS 版</a> ·
   <a href="https://github.com/Houtx/Paletide-App">GitHub 源码</a>
 </p>
@@ -29,7 +29,7 @@ Paletide 以 [MIT License](./LICENSE) 开源。当前正式产品仅支持 **mac
 
 `main` 当前面向尚未发布的 macOS **2.1.0**：安装和使用不需要 Paletide 账号、授权码或授权服务器，也不会创建 Paletide 授权用的钥匙串项目。公共下载地址在 2.1.0 发布前仍指向旧的 `v2.0.0` DMG，该已发布版可能仍显示原有激活页；只有更新公共 Release 后，固定下载地址才会提供免授权安装包。
 
-- 官网：[`paletide.haoyunqiankun.com`](https://paletide.haoyunqiankun.com/)
+- 官网：[`paletide.xztianzhixin.com`](https://paletide.xztianzhixin.com/)
 - 最新 macOS DMG：[固定下载地址](https://github.com/Houtx/Paletide-App-Public-Release/releases/latest/download/paletide-macos.dmg)
 - 源码仓库：[`Houtx/Paletide-App`](https://github.com/Houtx/Paletide-App)
 

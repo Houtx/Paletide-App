@@ -735,7 +735,7 @@ private struct AboutUpdatesView: View {
               .foregroundStyle(brandColor)
               .frame(width: 22)
             VStack(alignment: .leading, spacing: 3) {
-              Text("paletide.haoyunqiankun.com")
+              Text("paletide.xztianzhixin.com")
                 .font(.system(size: 14, weight: .semibold))
               Text("产品介绍、最新版本与使用信息")
                 .font(.caption)

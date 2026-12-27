@@ -18,7 +18,7 @@
 </p>
 
 <p align="center">
-  <a href="https://paletide.haoyunqiankun.com/">Website</a> ·
+  <a href="https://paletide.xztianzhixin.com/">Website</a> ·
   <a href="https://github.com/Houtx/Paletide-App-Public-Release/releases/latest/download/paletide-macos.dmg">Download for macOS</a> ·
   <a href="https://github.com/Houtx/Paletide-App">Source on GitHub</a>
 </p>
@@ -36,7 +36,7 @@ permanent download URL still serves the older `v2.0.0` DMG, which may show the
 previous activation page. The permanent URL becomes license-free only after the
 public release is updated.
 
-- Website: [`paletide.haoyunqiankun.com`](https://paletide.haoyunqiankun.com/)
+- Website: [`paletide.xztianzhixin.com`](https://paletide.xztianzhixin.com/)
 - Latest macOS DMG: [permanent download URL](https://github.com/Houtx/Paletide-App-Public-Release/releases/latest/download/paletide-macos.dmg)
 - Source: [`Houtx/Paletide-App`](https://github.com/Houtx/Paletide-App)
 

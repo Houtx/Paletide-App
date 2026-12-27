@@ -66,7 +66,7 @@ Paletide.app / Windows scripts
 - 第一版只保存到本机，不提供主题包导入、导出、分享、自动抠图、自定义字体、SVG/GIF/视频、远程 URL 或任意 CSS/HTML/JavaScript。
 - 保存或应用失败时由当前编辑窗口立即展示错误；若保存成功而应用失败，会保留同一窗口、草稿与撤销栈，并切换为已保存主题的 edit origin，避免重试时创建重复主题。保存期间关闭按钮不可用，编辑器打开期间主窗口的主题操作也会停用。
 - 所有标准/设计师选图入口在改写草稿前调用共享 `ThemeImageValidator`；保存前还会在后台去重复检继承图片、容器背景和隐藏图层。错误必须包含用途和文件名，PNG/JPEG/WebP 以真实文件内容识别并以规范哈希后缀持久化，HEIC/TIFF 按内容进入受控转换，不得再因误导后缀延迟到保存阶段失败。
-- “关于与更新”页显示官网 `https://paletide.haoyunqiankun.com/`，打开失败会在 App 内明确提示。
+- “关于与更新”页显示官网 `https://paletide.xztianzhixin.com/`，打开失败会在 App 内明确提示。
 
 ### macOS 2.1.0 开源与无授权变化（尚未发布）
 
